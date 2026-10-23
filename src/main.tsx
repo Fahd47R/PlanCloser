@@ -29,6 +29,13 @@ import {
   UsersThree,
 } from "@phosphor-icons/react";
 import { Option } from "./decision-engine";
+import {
+  compareAggregates,
+  DEMO_AGGREGATES,
+  DEMO_RESPONSES,
+  HOME_EXAMPLE_RESPONSES,
+  HOME_EXAMPLE_ROWS,
+} from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
 import { buildIcs } from "../supabase/functions/_shared/ics";
 import "./styles.css";
@@ -90,48 +97,31 @@ function createDemoOption(
   };
 }
 
+const nextFriday = nextLocalWeekday(5);
 const nextSaturday = nextLocalWeekday(6);
-const nextSunday = new Date(nextSaturday);
-nextSunday.setDate(nextSunday.getDate() + 1);
 const options: DemoOption[] = [
-  createDemoOption("a", "Saturday Night Out", nextSaturday, "18:00", 35, 0),
-  createDemoOption("b", "Saturday Night Out", nextSaturday, "19:30", 50, 1),
-  createDemoOption("c", "Sunday Brunch", nextSunday, "13:00", 25, 2),
+  createDemoOption("a", "Italian Dinner", nextFriday, "19:00", 40, 0),
+  createDemoOption("b", "Riverside Hike", nextSaturday, "10:00", 0, 1),
+  createDemoOption("c", "Glow Putt Mini Golf", nextSaturday, "19:30", 25, 2),
 ];
 // Demo rendering consumes a sanitized, server-shaped aggregate DTO. Raw budgets never enter browser state.
+const demoResultRows = options.map((option, index) => {
+  const aggregate = DEMO_AGGREGATES[index];
+  return {
+    option,
+    ...aggregate,
+    reason: `${aggregate.fit} of ${DEMO_RESPONSES} respondents are both available and within budget.`,
+  };
+});
 const demoResult = {
-  totalResponses: 8,
-  winner: {
-    option: options[2],
-    fit: 6,
-    available: 7,
-    budgetCompatible: 8,
-    reason: "6 of 8 respondents are both available and within budget.",
-  },
-  results: [
-    {
-      option: options[2],
-      fit: 6,
-      available: 7,
-      budgetCompatible: 8,
-      reason: "6 of 8 respondents are both available and within budget.",
-    },
-    {
-      option: options[0],
-      fit: 6,
-      available: 6,
-      budgetCompatible: 7,
-      reason: "6 of 8 respondents are both available and within budget.",
-    },
-    {
-      option: options[1],
-      fit: 5,
-      available: 6,
-      budgetCompatible: 6,
-      reason: "5 of 8 respondents are both available and within budget.",
-    },
-  ],
+  totalResponses: DEMO_RESPONSES,
+  winner: [...demoResultRows].sort((a, b) => compareAggregates(a, b))[0],
+  results: demoResultRows,
 };
+const demoWinnerIndex = options.findIndex(
+  (option) => option.id === demoResult.winner.option.id,
+);
+const homeExampleWinner = [...HOME_EXAMPLE_ROWS].sort(compareAggregates)[0];
 
 function go(path: string) {
   window.history.pushState({}, "", path);
@@ -1215,7 +1205,7 @@ function DecisionDemo() {
       </div>
       {demoActivities.map((item, i) => (
         <div
-          className={"activity-choice " + (i === 2 ? "winner" : "")}
+          className={"activity-choice " + (i === demoWinnerIndex ? "winner" : "")}
           key={item.name}
         >
           <img
@@ -1249,7 +1239,7 @@ function DecisionDemo() {
             })}
           </span>
           <ShieldCheck className="budget-shield" size={22} />
-          {i === 2 && (
+          {i === demoWinnerIndex && (
             <CheckCircle className="winner-check" size={28} weight="fill" />
           )}
         </div>
@@ -1258,8 +1248,10 @@ function DecisionDemo() {
         <Ticket size={28} weight="duotone" />
         <span>
             <small>{ar ? "الخطة مؤكدة" : "PLAN CONFIRMED"}</small>
-          <strong>Glow Putt Mini Golf</strong>
-          <em>Saturday · 7:30 PM</em>
+          <strong>{demoResult.winner.option.label}</strong>
+          <em>
+            {demoResult.winner.option.date} · {demoResult.winner.option.time}
+          </em>
         </span>
         <CheckCircle size={28} weight="fill" />
       </div>
@@ -1335,11 +1327,11 @@ function DecisionStory() {
 function DecisionWhyWins() {
   const { language } = useLanguage();
   const ar = language === "ar";
-  const rows = [
-    { option: "Friday · 6:30 PM", available: 4, budget: 3, fit: 2 },
-    { option: "Saturday · 7:30 PM", available: 3, budget: 4, fit: 3, winner: true },
-    { option: "Sunday · 1:00 PM", available: 2, budget: 4, fit: 2 },
-  ];
+  const rows = HOME_EXAMPLE_ROWS.map((row) => ({
+    ...row,
+    budget: row.budgetCompatible,
+    winner: row.sortOrder === homeExampleWinner.sortOrder,
+  }));
   return (
     <section className="why-wins" aria-labelledby="why-wins-title">
       <div className="why-wins-heading">
@@ -1355,7 +1347,7 @@ function DecisionWhyWins() {
         <div className="why-wins-context">
           <span>{ar ? "خطة تجريبية" : "Example plan"}</span>
           <strong>{ar ? "عشاء الجمعة" : "Friday dinner"}</strong>
-          <small>{ar ? "٣ خيارات · ٤ ردود" : "3 options · 4 responses"}</small>
+          <small>{ar ? "٣ خيارات · ٤ ردود" : `3 options · ${HOME_EXAMPLE_RESPONSES} responses`}</small>
         </div>
         <div className="why-wins-table" role="table" aria-label="Example decision calculation">
           <div className="why-wins-row why-wins-head" role="row">

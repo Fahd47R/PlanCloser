@@ -631,9 +631,7 @@ body:has(.landing) .hero-actions .secondary:hover {
 .decision-flow:dir(rtl) .flow-line::after {
   left: 0;
   right: auto;
-  border-left: 1.5px solid #75e5d4;
-  border-right: 0;
-  transform: rotate(45deg);
+  transform: scaleX(-1) rotate(-45deg);
 }
 .story-note {
   position: relative;
