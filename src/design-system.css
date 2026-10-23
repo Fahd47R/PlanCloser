@@ -628,6 +628,13 @@ body:has(.landing) .hero-actions .secondary:hover {
   border-bottom: 1.5px solid #75e5d4;
   transform: rotate(-45deg);
 }
+.decision-flow:dir(rtl) .flow-line::after {
+  left: 0;
+  right: auto;
+  border-left: 1.5px solid #75e5d4;
+  border-right: 0;
+  transform: rotate(45deg);
+}
 .story-note {
   position: relative;
   z-index: 1;
@@ -1876,6 +1883,10 @@ footer .navlinks {
     bottom: 0;
     left: -3px;
     transform: rotate(45deg);
+  }
+  .decision-flow:dir(rtl) .flow-line::after {
+    border-left: 0;
+    border-right: 1.5px solid #75e5d4;
   }
   .flow-node > span {
     grid-row: 1 / span 2;
