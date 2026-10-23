@@ -1,0 +1,15 @@
+.account-menu{position:relative}
+.account-popover{position:absolute;right:0;top:34px;z-index:5;min-width:150px;padding:10px;background:#fff;border:1px solid #e7e7f2;border-radius:10px;box-shadow:0 18px 50px #473be514;display:grid;gap:6px}
+.account-popover span{padding:4px 8px;color:#73738c;font-size:10px}
+.account-popover button{background:transparent;color:#5e5c74;text-align:left;padding:7px 8px;border-radius:6px;font-size:11px}
+.account-popover button:hover{background:#f1efff;color:#5545e9}
+.mobile-menu{background:transparent;color:#5e5c74;padding:6px;align-items:center;justify-content:center}
+.mobile-nav-popover{position:absolute;right:18px;top:62px;z-index:6;min-width:190px;padding:12px;background:#fff;border:1px solid #e7e7f2;border-radius:12px;box-shadow:0 18px 50px #473be514;display:grid;gap:4px}
+.mobile-nav-popover a{color:#5e5c74;padding:9px 8px;font-size:12px}
+.mobile-nav-popover a:hover{background:#f1efff;color:#5545e9;border-radius:6px}
+.mobile-nav-popover button:not(.primary){background:transparent;color:#5e5c74;text-align:left;padding:9px 8px;font-size:12px}
+.mobile-nav-popover button:not(.primary):hover{background:#f1efff;color:#5545e9;border-radius:6px}
+.mobile-nav-popover .primary{margin-top:5px}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.option-line-rich{grid-template-columns:62px 1fr 1fr 1.3fr 70px}
+@media(max-width:800px){.option-line-rich{grid-template-columns:55px 1fr 1fr}.option-line-rich input:nth-of-type(3){grid-column:2 / span 2}.option-line-rich input:nth-of-type(4){grid-column:2 / span 2}.field-row{gap:8px}}
