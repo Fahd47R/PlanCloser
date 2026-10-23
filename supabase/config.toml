@@ -1,0 +1,5 @@
+[functions.plan-ics]
+verify_jwt = false
+
+[functions.guest-response]
+verify_jwt = false
