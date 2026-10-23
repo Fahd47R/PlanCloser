@@ -268,6 +268,7 @@ function formatMoney(amount: number, currency: string) {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
       currency,
+      minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     }).format(amount);
   } catch {
@@ -534,7 +535,24 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
 };
 Object.assign(ARABIC_TRANSLATIONS, {
   "The link may be invalid, closed, or temporarily unavailable.": "قد يكون الرابط غير صالح أو مغلقًا أو غير متاح مؤقتًا.",
-  "Your response is private. We’ll let you know when the plan is confirmed.": "ردك خاص. سنخبرك عند تأكيد الخطة.",
+  "Your response is private. Return to this link to check the result when voting closes.": "ردك خاص. عُد إلى هذا الرابط لمعرفة النتيجة عند إغلاق التصويت.",
+  "Choose a closing time so everyone knows when the decision will be made.": "اختر وقتًا لإغلاق التصويت ليعرف الجميع متى سيُتخذ القرار.",
+  "Voting closed": "أُغلق التصويت",
+  "Voting closed by the host": "أغلق المنظم التصويت",
+  "Voting closed at the deadline": "أُغلق التصويت عند الموعد المحدد",
+  "Voting unavailable": "التصويت غير متاح",
+  "Voting is closed.": "أُغلق التصويت.",
+  "This plan is confirmed.": "تم تأكيد هذه الخطة.",
+  "No option fits the responses.": "لا يوجد خيار يناسب ردود المشاركين.",
+  "The host can review the responses and decide what to do next. Individual budget details remain private.": "يمكن للمنظم مراجعة الردود وتحديد الخطوة التالية. تظل تفاصيل ميزانية كل شخص خاصة.",
+  "Voting closed and this plan was confirmed. Responses can no longer be changed.": "أُغلق التصويت وتم تأكيد الخطة. لا يمكن تغيير الردود بعد الآن.",
+  "Voting closed without a suitable option. The host can review the responses.": "أُغلق التصويت دون خيار مناسب. يمكن للمنظم مراجعة الردود.",
+  "The host cancelled this plan. Responses can no longer be changed.": "ألغى المنظم هذه الخطة. لا يمكن تغيير الردود بعد الآن.",
+  "Voting closed without a confirmed plan. Responses can no longer be changed.": "أُغلق التصويت دون تأكيد خطة. لا يمكن تغيير الردود بعد الآن.",
+  "Total responses": "إجمالي الردود",
+  "NO_CONSENSUS": "لا يوجد توافق",
+  "No suitable option found": "لم يتم العثور على خيار مناسب",
+  "No response selected an option that was both available and within budget. Review the response totals and consider sharing a new plan with different options.": "لم يحدد أي رد خيارًا متاحًا وضمن الميزانية معًا. راجع إجمالي الردود وفكر في مشاركة خطة جديدة بخيارات مختلفة.",
   "Takes about 10 seconds": "يستغرق نحو ١٠ ثوانٍ",
   "Help the host find a time that works for everyone.": "ساعد المنظم في اختيار وقت يناسب الجميع.",
   "Your name": "اسمك",
@@ -1167,29 +1185,17 @@ function Landing({
   );
 }
 
-const demoActivities = [
-  {
-    name: "Italian Dinner",
-    meta: "Friday · 7:00 PM · SAR 30–50",
-    image: "/assets/activity-italian-dinner.webp",
-    people: 4,
-    tone: "coral",
-  },
-  {
-    name: "Riverside Hike",
-    meta: "Saturday · 10:00 AM · Free",
-    image: "/assets/activity-riverside-hike.webp",
-    people: 3,
-    tone: "blue",
-  },
-  {
-    name: "Glow Putt Mini Golf",
-    meta: "Saturday · 7:30 PM · SAR 20–30",
-    image: "/assets/activity-glow-putt.webp",
-    people: 5,
-    tone: "teal",
-  },
-];
+const demoActivities = options.map((option, index) => ({
+  name: option.label,
+  meta: `${option.date} · ${option.time} · SAR ${option.cost}`,
+  image: [
+    "/assets/activity-italian-dinner.webp",
+    "/assets/activity-riverside-hike.webp",
+    "/assets/activity-glow-putt.webp",
+  ][index],
+  people: demoResult.results[index].available,
+  tone: ["coral", "blue", "teal"][index],
+}));
 function DecisionDemo() {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -1682,8 +1688,7 @@ function Guest({ onConfirmed }: { onConfirmed: () => void }) {
           <Pill green>Response saved</Pill>
           <h2>You’re all set.</h2>
           <p>
-            Your response is private. We’ll let you know when the plan is
-            confirmed.
+            Your response is private. Return to this link to check the result when voting closes.
           </p>
           <div className="response-success-actions">
             <button className="primary full" onClick={() => go("/")}>
@@ -2278,7 +2283,7 @@ function RealCreate({
               <>
                 <h3>When should voting close?</h3>
                 <p className="muted">
-                  A clear deadline keeps the plan moving without reminders.
+                  Choose a closing time so everyone knows when the decision will be made.
                 </p>
                 <div className="review deadline-review">
                   <Timer size={24} />
@@ -2369,6 +2374,7 @@ function RealGuest({
 }) {
   const [plan, setPlan] = useState<any>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const [budget, setBudget] = useState<number | null>(null);
@@ -2394,7 +2400,7 @@ function RealGuest({
         }
       } catch (e) {
         if (active)
-          setError(
+          setLoadError(
             e instanceof Error ? e.message : "This invitation is unavailable.",
           );
       }
@@ -2409,7 +2415,7 @@ function RealGuest({
       date: formatDate(o.starts_at),
       time: formatTime(o.starts_at),
       location: o.location || plan.location || "",
-      cost: Math.round(o.estimated_cost_minor / 100),
+      cost: o.estimated_cost_minor / 100,
     })) ?? [];
   const budgetChoices = [25, 35, 50, 80];
   async function submit() {
@@ -2419,7 +2425,9 @@ function RealGuest({
       let submissionKey =
         sessionStorage.getItem(`plancloser:submission:${publicToken}`) ?? "";
       let editToken =
-        sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? "";
+        sessionStorage.getItem(`plancloser:pending-edit:${publicToken}`) ??
+        sessionStorage.getItem(`plancloser:edit:${publicToken}`) ??
+        "";
       if (!submissionKey) {
         submissionKey = secureToken();
         sessionStorage.setItem(
@@ -2429,17 +2437,19 @@ function RealGuest({
       }
       if (!editToken) {
         editToken = secureToken();
-        sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
       }
+      sessionStorage.setItem(`plancloser:pending-edit:${publicToken}`, editToken);
       await guestResponse("submit", {
         p_public_token: publicToken,
         p_submission_key: submissionKey,
         p_edit_token: editToken,
         p_guest_name: name,
         p_budget_max_minor: Math.round((budget ?? 0) * 100),
-        p_notification_email: null,
         p_availability: selected,
       });
+      sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+      sessionStorage.setItem(`plancloser:saved:${publicToken}`, "1");
+      sessionStorage.removeItem(`plancloser:pending-edit:${publicToken}`);
       setSubmitted(true);
     } catch (e) {
       setError(
@@ -2449,7 +2459,7 @@ function RealGuest({
       setBusy(false);
     }
   }
-  if (error)
+  if (loadError)
     return (
       <main className="guest-shell">
         <div className="guest-card center">
@@ -2458,6 +2468,9 @@ function RealGuest({
           <p className="muted">
             The link may be invalid, closed, or temporarily unavailable.
           </p>
+          <button className="secondary" onClick={() => window.location.reload()}>
+            Try again
+          </button>
         </div>
       </main>
     );
@@ -2480,8 +2493,7 @@ function RealGuest({
           <Pill green>Response saved</Pill>
           <h2>You’re all set.</h2>
           <p>
-            Your response is private. We’ll let you know when the plan is
-            confirmed.
+            Your response is private. Return to this link to check the result when voting closes.
           </p>
           <button
             className="secondary full"
@@ -2655,6 +2667,25 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
         </div>
       </main>
     );
+  if (data.status === "NO_CONSENSUS" || !data.winner)
+    return (
+      <>
+        <Nav onCreate={() => go("/create")} />
+        <main className="guest-shell">
+          <div className="guest-card center">
+            <Pill>Voting closed</Pill>
+            <h2>No option fits the responses.</h2>
+            <p className="muted">
+              The host can review the responses and decide what to do next.
+              Individual budget details remain private.
+            </p>
+            <button className="primary full" onClick={() => go("/")}>
+              Go to PlanCloser home <ArrowRight size={16} />
+            </button>
+          </div>
+        </main>
+      </>
+    );
   const winner = data.winner;
   const winnerResult = data.finalization?.results?.find(
     (r: any) => r.option_id === winner.id,
@@ -2670,7 +2701,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
     date: formatDate(winner.starts_at),
     time: formatTime(winner.starts_at),
     location: winner.location || data.default_location || "",
-    cost: Math.round(winner.estimated_cost_minor / 100),
+    cost: winner.estimated_cost_minor / 100,
   };
   const details = `${data.title} — ${winningOption.date} at ${winningOption.time}, ${winningOption.location}.`;
   return (
@@ -2679,7 +2710,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
       <main className="confirmed">
         <div className="confirmed-left">
           <Pill green>
-            <Check size={12} /> Voting closed automatically
+            <Check size={12} /> Voting closed
           </Pill>
           <h1>
             Decision made.
@@ -2735,7 +2766,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
               <h3>{data.title}</h3>
               <span>
                 {winningOption.date} · {winningOption.time} ·{" "}
-                {winningOption.cost} {data.currency} · {total} people
+                {formatMoney(winningOption.cost, data.currency)} · {total} responses
               </span>
             </div>
             <div className="photo food" />
@@ -2807,6 +2838,7 @@ function RealGuestFlow({
 }) {
   const [plan, setPlan] = useState<any>(null);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const [budget, setBudget] = useState<number | null>(null);
@@ -2831,12 +2863,13 @@ function RealGuestFlow({
             ),
           );
           setHasResponse(
-            Boolean(sessionStorage.getItem(`plancloser:edit:${publicToken}`)),
+            sessionStorage.getItem(`plancloser:saved:${publicToken}`) === "1" ||
+              Boolean(sessionStorage.getItem(`plancloser:edit:${publicToken}`)),
           );
         }
       } catch (e) {
         if (active)
-          setError(
+          setLoadError(
             e instanceof Error ? e.message : "This invitation is unavailable.",
           );
       }
@@ -2851,7 +2884,7 @@ function RealGuestFlow({
       date: formatDate(o.starts_at),
       time: formatTime(o.starts_at),
       location: o.location || plan.location || "",
-      cost: Math.round(o.estimated_cost_minor / 100),
+      cost: o.estimated_cost_minor / 100,
     })) ?? [];
   const budgetChoices = (() => {
     const optionCosts: number[] = guestOptions.map(
@@ -2872,19 +2905,44 @@ function RealGuestFlow({
     setBusy(true);
     setError("");
     try {
-      const editToken =
-        sessionStorage.getItem(`plancloser:edit:${publicToken}`) ??
-        secureToken();
-      sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+      const editToken = hasResponse
+        ? sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? secureToken()
+        : sessionStorage.getItem(`plancloser:pending-edit:${publicToken}`) ??
+          sessionStorage.getItem(`plancloser:edit:${publicToken}`) ??
+          secureToken();
       if (hasResponse) {
-        await guestResponse("edit", {
-          p_public_token: publicToken,
-          p_edit_token: editToken,
-          p_guest_name: name,
-          p_budget_max_minor: Math.round((budget ?? 0) * 100),
-          p_notification_email: null,
-          p_availability: selected,
-        });
+        try {
+          await guestResponse("edit", {
+            p_public_token: publicToken,
+            p_edit_token: editToken,
+            p_guest_name: name,
+            p_budget_max_minor: Math.round((budget ?? 0) * 100),
+            p_availability: selected,
+          });
+        } catch (editError) {
+          if (
+            !(editError instanceof Error) ||
+            editError.message !== "Invitation or edit link is invalid."
+          ) {
+            throw editError;
+          }
+          const submissionKey = sessionStorage.getItem(
+            `plancloser:submission:${publicToken}`,
+          );
+          if (!submissionKey) throw editError;
+          sessionStorage.setItem(
+            `plancloser:pending-edit:${publicToken}`,
+            editToken,
+          );
+          await guestResponse("submit", {
+            p_public_token: publicToken,
+            p_submission_key: submissionKey,
+            p_edit_token: editToken,
+            p_guest_name: name,
+            p_budget_max_minor: Math.round((budget ?? 0) * 100),
+            p_availability: selected,
+          });
+        }
       } else {
         const submissionKey =
           sessionStorage.getItem(`plancloser:submission:${publicToken}`) ??
@@ -2893,16 +2951,19 @@ function RealGuestFlow({
           `plancloser:submission:${publicToken}`,
           submissionKey,
         );
+        sessionStorage.setItem(`plancloser:pending-edit:${publicToken}`, editToken);
         await guestResponse("submit", {
           p_public_token: publicToken,
           p_submission_key: submissionKey,
           p_edit_token: editToken,
           p_guest_name: name,
           p_budget_max_minor: Math.round((budget ?? 0) * 100),
-          p_notification_email: null,
           p_availability: selected,
         });
       }
+      sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+      sessionStorage.setItem(`plancloser:saved:${publicToken}`, "1");
+      sessionStorage.removeItem(`plancloser:pending-edit:${publicToken}`);
       setHasResponse(true);
       setSaved(true);
     } catch (e) {
@@ -2913,7 +2974,7 @@ function RealGuestFlow({
       setBusy(false);
     }
   }
-  if (error)
+  if (loadError)
     return (
       <main className="guest-shell">
         <div className="guest-card center">
@@ -2922,6 +2983,9 @@ function RealGuestFlow({
           <p className="muted">
             The link may be invalid, closed, or temporarily unavailable.
           </p>
+          <button className="secondary" onClick={() => window.location.reload()}>
+            Try again
+          </button>
         </div>
       </main>
     );
@@ -2948,7 +3012,15 @@ function RealGuestFlow({
               ? "This plan is confirmed."
               : "Voting is closed."}
           </h2>
-          <p className="muted">Responses can no longer be changed.</p>
+          <p className="muted">
+            {plan.status === "CONFIRMED"
+              ? "Voting closed and this plan was confirmed. Responses can no longer be changed."
+              : plan.status === "NO_CONSENSUS"
+                ? "Voting closed without a suitable option. The host can review the responses."
+              : plan.status === "CANCELLED"
+                ? "The host cancelled this plan. Responses can no longer be changed."
+                : "Voting closed without a confirmed plan. Responses can no longer be changed."}
+          </p>
           {plan.status === "CONFIRMED" && (
             <button
               className="primary full"
@@ -2970,8 +3042,7 @@ function RealGuestFlow({
           <Pill green>Response saved</Pill>
           <h2>You’re all set.</h2>
           <p>
-            Your response is private. We’ll let you know when the plan is
-            confirmed.
+            Your response is private. Return to this link to check the result when voting closes.
           </p>
           <div className="response-success-actions">
             <button className="primary full" onClick={() => go("/")}>
@@ -3293,7 +3364,7 @@ function InfoPage({ kind }: { kind: "how" | "features" | "blog" }) {
           "Guests open the shared link and vote immediately—no signup or app download.",
           "Each person sets a comfort limit that stays hidden from the organizer and group.",
           "PlanCloser closes the loop by selecting the option with the strongest overall fit.",
-          "Set a closing time once and let the plan move forward without manual reminders.",
+          "Set a closing time so everyone knows when the decision will be made.",
           "One secure invite works in WhatsApp, iMessage, email, or wherever your group talks.",
           "A calm, mobile-first voting flow makes responding easy on any screen.",
           "The winner, timing, location, and reasoning appear together in one clear summary.",
@@ -4072,6 +4143,14 @@ function HostPlan({ planId }: { planId: string }) {
             </button>
           </div>
         </div>
+        {summary.status === "NO_CONSENSUS" && (
+          <div className="panel" role="status">
+            <h3>No suitable option found</h3>
+            <p className="muted">
+              No response selected an option that was both available and within budget. Review the response totals and consider sharing a new plan with different options.
+            </p>
+          </div>
+        )}
         <div className="create-grid">
           <div className="panel">
             <h3>Response progress</h3>
@@ -4081,7 +4160,7 @@ function HostPlan({ planId }: { planId: string }) {
                 <span>Responses</span>
               </div>
               <div>
-                <b>{summary.options?.[0]?.availability_count ?? 0}</b>
+                <b>{Math.max(0, ...(summary.options ?? []).map((option: any) => option.availability_count ?? 0))}</b>
                 <span>Leading availability</span>
               </div>
             </div>

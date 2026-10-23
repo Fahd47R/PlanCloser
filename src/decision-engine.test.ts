@@ -25,10 +25,21 @@ describe('decide', () => {
     const exactTie = decide(options.slice(0, 2), [response({ a: true, b: true }, 100)]);
     expect(exactTie.winner?.option.id).toBe('a');
   });
-  it('does not claim universal compatibility when all options are over budget', () => {
+  it('returns no winner when no option has a positive availability-and-budget fit', () => {
     const result = decide(options, [response({ a: true, b: true, c: true }, 10)]);
-    expect(result.winner?.fit).toBe(0);
-    expect(result.winner?.reason).toContain('0 of 1');
+    expect(result.winner).toBeNull();
+    expect(result.results[0].fit).toBe(0);
+  });
+  it('keeps the best option when even one respondent has a positive fit', () => {
+    const result = decide(options, [
+      response({ a: true, b: false, c: false }, 35),
+      response({ a: false, b: false, c: false }, 100),
+      response({ a: false, b: false, c: false }, 100),
+      response({ a: false, b: false, c: false }, 100),
+      response({ a: false, b: false, c: false }, 100),
+    ]);
+    expect(result.winner?.option.id).toBe('a');
+    expect(result.winner?.fit).toBe(1);
   });
   it('is deterministic across repeated executions', () => {
     const responses = [response({ a: true, b: false, c: true }, 40), response({ a: false, b: true, c: true }, 60)];
@@ -55,9 +66,10 @@ describe('decide', () => {
   });
   it('handles one response and all unavailable answers', () => {
     const result = decide(options, [response({ a: false, b: false, c: false }, 100)]);
-    expect(result.winner?.fit).toBe(0);
-    expect(result.winner?.available).toBe(0);
-    expect(result.winner?.budgetCompatible).toBe(1);
+    expect(result.winner).toBeNull();
+    expect(result.results[0].fit).toBe(0);
+    expect(result.results[0].available).toBe(0);
+    expect(result.results[0].budgetCompatible).toBe(1);
   });
   it('reports all-under-budget compatibility', () => {
     const result = decide(options, [response({ a: true, b: true, c: true }, 100), response({ a: true, b: true, c: true }, 100)]);

@@ -8,5 +8,5 @@ export function decide(options: Option[], responses: Response[]) {
     const fit = responses.filter(r => r.availability[option.id] && r.budget >= option.cost).length;
     return { option, fit, available, budgetCompatible, reason: `${fit} of ${responses.length} respondents are both available and within budget.` };
   }).sort((a,b) => b.fit-a.fit || b.available-a.available || b.budgetCompatible-a.budgetCompatible || a.option.cost-b.option.cost || a.option.sortOrder-b.option.sortOrder);
-  return { winner: results[0], results };
+  return { winner: results[0]?.fit > 0 ? results[0] : null, results };
 }
