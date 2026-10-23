@@ -1,0 +1,9 @@
+.env*
+node_modules/
+dist/
+output/
+.playwright-cli/
+.npm-cache/
+.supabase-db-password
+.vercel/
+.git/

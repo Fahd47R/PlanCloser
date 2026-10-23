@@ -1,0 +1,33 @@
+# Environment files and credentials
+**/.env
+**/.env.*
+!/.env.example
+.supabase-db-password
+.npmrc
+*.pem
+*.key
+
+# Platform-local configuration
+.vercel/
+.supabase/
+supabase/.temp/
+
+# Dependencies and generated output
+node_modules/
+dist/
+output/
+design-qa/
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+.npm-cache/
+.playwright-cli/
+.vite/
+.cache/
+*.log
+*.tsbuildinfo
+
+# Operating system files
+.DS_Store
+Thumbs.db
