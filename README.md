@@ -57,16 +57,18 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for setup, commands, and local Supabase gui
     npm run build
     npm audit --audit-level=moderate
 
-The npm test script runs the local unit tests. The production browser and security audit scripts in `scripts/` can use privileged or production configuration; review them before running.
+`npm test` runs the local unit, Edge Function handler, decision logic, preview routing, and migration contract tests. SQL integration checks live in `supabase/tests/release_a.sql`; run them only against a disposable local database after `supabase db reset`, for example `psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -v ON_ERROR_STOP=1 -f supabase/tests/release_a.sql`. The script wraps its fixtures in a transaction and rolls them back. Production browser and security audit scripts in `scripts/` can use privileged or production configuration; review their targets before running.
 
 ## Backend and deployment
 
-The Supabase source is under `supabase/`. It includes migrations 001–015, the dated migration for hardening public grants, and a later cleanup migration for closed plans. The two Edge Functions are `guest-response` and `plan-ics`. Production migration state and secret configuration must be checked before any backend release; this repository preparation did not change them.
+The Supabase source is under `supabase/`. It includes the existing migrations, Release A migration `20261025000000_release_a_core.sql`, and additive PlanCloser 2.0 migration `20261025110000_plancloser_2_unified_features.sql`. Edge Functions are `guest-response`, `plan-ics`, and `place-search`. The optional venue provider requires `GOOGLE_PLACES_API_KEY` as a Supabase Function secret; sponsorship stays disabled unless `ENABLE_SPONSORED_PLACES=true` and approved featured-location rows are configured. Google Place IDs are retained; other Google Places content is fetched on demand and not persisted. Production migration history, database backup state, and secret configuration must be checked before any backend release; this work did not change them.
+
+The complete unified rollout and rollback procedure is in [DEPLOYMENT.md](DEPLOYMENT.md). It covers the entire feature scope and must be performed once, after independent verification and explicit owner authorization.
 
 Vercel deployment is currently performed with the Vercel CLI. This repository migration does not connect GitHub to Vercel or enable CI/CD. Read [ARCHITECTURE.md](ARCHITECTURE.md), [DEPLOYMENT.md](DEPLOYMENT.md), and [SECURITY.md](SECURITY.md) before changing backend or production configuration.
 
 ## Known limitations
 
 - The automated npm test suite contains unit tests, not a full end-to-end suite.
-- The production build currently reports a JavaScript chunk above Vite's 500 kB warning threshold.
+- The current production build emits dependency module-directive warnings from `@vercel/analytics` and `lucide-react`; it completes successfully.
 - Historical audit reports describe the state at their recorded dates; re-check the current production project before relying on them.

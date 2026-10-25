@@ -24,6 +24,7 @@ test-results/
 .npm-cache/
 .playwright-cli/
 .vite/
+.tmp/
 .cache/
 *.log
 *.tsbuildinfo

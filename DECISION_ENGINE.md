@@ -2,18 +2,12 @@
 
 For every candidate option and every submitted response:
 
-1. `availabilityCount` counts responses marked available.
-2. `budgetCompatibleCount` counts budgets at least as large as the option cost.
-3. `fitCount` counts responses satisfying both conditions.
+1. Yes contributes five integer score units and Maybe contributes three, only if the guest's private budget covers the option. Dividing by five preserves the displayed 1.0 and 0.6 proportions.
+2. No contributes zero, even if the guest can afford the option.
+3. The weighted eligible score is the sum of those contributions. A score of zero means there is no suitable option.
 
-The winner is selected deterministically by:
+The winner is selected deterministically by integer weighted score, eligible Yes count, budget coverage, lower integer minor-unit cost, then original `sort_order`. Eligible Maybe count is not a separate tie-breaker: an equal integer score and equal eligible Yes count imply equal eligible Maybe counts. TypeScript sorts by integer score units, and PostgreSQL uses the same 5/3 integer units; the SQL snapshot also stores `fit_score_units` and a numeric display score. Budget-derived values stay inside database finalization and are omitted from organizer and public DTOs to prevent differencing.
 
-1. highest `fitCount`;
-2. highest `availabilityCount`;
-3. highest `budgetCompatibleCount`;
-4. lowest integer minor-unit cost;
-5. lowest original `sort_order`.
-
-With eight responses, an explanation such as “6 of 8 respondents are both available and within budget” is derived from the stored aggregate result. If responses exist but no one fits, the mathematically strongest option is still selected and the UI does not claim universal compatibility. If there are zero responses, the plan becomes `CLOSED_NO_RESPONSES` with no winner.
+If responses exist but every option scores zero, the plan becomes `NO_CONSENSUS` with no winner. If there are zero responses, the plan becomes `CLOSED_NO_RESPONSES` with no winner.
 
 The browser `src/decision-engine.ts` mirrors this pure logic for demo/test rendering. The authoritative production decision runs inside the server-only PostgreSQL finalization functions and stores its snapshot in `finalization_runs`.

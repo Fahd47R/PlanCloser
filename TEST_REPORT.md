@@ -1,8 +1,42 @@
-# Production test report
+# PlanCloser test report
 
-Executed 2026-08-13 against the current workspace and the production URL.
+## Unified PlanCloser 2.0 verification (2026-10-25)
 
-## Local verification
+Checks for the current integrated working tree. Production was not modified, migrated, or deployed. A dedicated free-tier Supabase staging project was provisioned and used for database migrations and SQL integration testing; no Vercel deployment was created.
+
+- `C:\\Users\\fahdr\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe .\\node_modules\\typescript\\bin\\tsc --noEmit`: passed. The bundled Node runtime was used because `node`, `npm`, and `pnpm` are not on this shell's PATH.
+- The same bundled `node.exe` with `.\\node_modules\\eslint\\bin\\eslint.js . --max-warnings=0`: passed.
+- PowerShell set `TEMP`, `TMP`, and `TMPDIR` to the ignored `.tmp` directory, then ran the bundled `node.exe` with `.\\node_modules\\vitest\\vitest.mjs run --pool=threads --maxWorkers=1 --no-isolate --no-file-parallelism`: passed with process exit code 0, 15 files and 89 tests. The initial parallel/default-pool invocation failed before collecting tests due sandbox EPERM while renaming temporary files outside the workspace.
+- The same bundled `node.exe` ran TypeScript `tsc --noEmit` and Vite `vite.js build`: passed. Vite emitted dependency `"use client"` module-directive warnings from `@vercel/analytics` and `lucide-react`.
+- Staging `supabase/tests/release_a.sql`: passed against real PostgreSQL on the isolated Supabase staging database after the migration chain; transaction rollback left zero disposable plan rows.
+- Staging schema checks: all 11 public application tables checked had RLS enabled; grant checks confirmed anon cannot execute host override or direct guest-response lookup while authenticated can execute the owner-scoped override RPC and service role can execute guest lookup.
+- Staging Edge Functions `guest-response`, `place-search`, and `plan-ics` were deployed and reported ACTIVE (v1). Deployed endpoints were not HTTP-invoked from this environment.
+- Staging Auth health endpoint returned the expected `No API key found` response when visited without a key, proving endpoint reachability only; anonymous sign-up, email recovery, and guest Edge Function HTTP journeys were not run.
+- Production preview routing, social unfurling, and Google Places were not tested. No Vercel preview deployment was created; no Places key or approved provider billing was configured.
+- Local browser E2E did not run: the browser rejected `http://127.0.0.1:4173/` with `ERR_CONNECTION_REFUSED` and sandbox socket access restrictions. CSS/component contract tests are not represented as rendered UI verification.
+- `git diff --check`, `node --check api/plan-preview.js`, and parsing `vercel.json` with Node: passed after staging work. Git emitted only the existing LF-to-CRLF normalization warning for `supabase/functions/guest-response/index.ts`.
+
+### Staging setup and real PostgreSQL verification (2026-10-25)
+
+- Supabase free-tier staging project: `PlanCloser 2.0 Isolated Staging`, ref `etkbcgbhseyivfzjbdwu`, region `ap-southeast-2`, ACTIVE_HEALTHY, quoted `$0/month`. Existing project identified during inventory was treated as production and left unchanged.
+- Applied migrations in order: 001–015; an isolated staging-only prerequisite reproducing the preexisting platform-managed `public.rls_auto_enable()` function/event trigger; 016 and dated migrations through 20261023113156; `20261025000000_release_a_core.sql`; `20261025110000_plancloser_2_unified_features.sql`; and forward fixes through `20261025125000_authorized_override_transition.sql`.
+- The prerequisite in `supabase/tests/staging_prerequisites.sql` is a test bootstrap, not a deployable migration. It was needed because the existing database baseline contained a platform-managed RLS trigger absent from repository migration history. No production SQL was executed.
+- SQL integration exposed and forward-fixed four backend defects: per-option Google/manual provider assignment in plan creation; authorized reopen of terminal plans through the lifecycle trigger; NULL-safe rejection of unauthorized direct terminal transitions; and authorized host override state transitions. SQL test fixtures were also corrected to respect existing plan-option lifecycle constraints.
+- The SQL suite covered guest rate limit/load/edit paths, exact integer ties, overdue finalization, reopen and vote preservation, override authorization/audit, and unauthorized direct status mutations. It completed successfully and rolled back fixture rows.
+
+### Not run / external verification pending
+
+- Anonymous sign-up, email recovery/registered-email collision, and guest-response Edge HTTP flows were not exercised. The browser could reach the Supabase Auth health endpoint, but its evaluation sandbox does not expose `fetch`; the local shell could not resolve the Supabase host. No mailbox was designated for recovery tests.
+- Google Geocoding/Places: no `GOOGLE_PLACES_API_KEY` and no approved billing configuration. Live venue results, quota behavior, provider content policy, and staging search are unverified.
+- Vercel preview, dynamic preview route, and social unfurling: no preview configured; the connected Vercel project exposes production-target deployments and production-only Supabase environment variables. No deployment was created and no Vercel costs were incurred.
+- The local browser could not access the local Vite server due sandbox socket restrictions; visual/mobile/RTL browser E2E remains unverified.
+- The final lint/type/build/unit results above are local. Do not infer staging front-end journey, provider integration, email delivery, or production readiness from those results.
+
+## Historical production audit snapshot (2026-08-13)
+
+The following original audit notes describe the earlier release state only. They do not verify Release A or the current production state.
+
+### Historical local verification
 
 - Clean dependency install from lockfile: passed after stopping the Windows process that held the Vite native binding.
 - `npm run typecheck`: passed.
@@ -12,7 +46,7 @@ Executed 2026-08-13 against the current workspace and the production URL.
 - `npm audit --audit-level=moderate`: 0 vulnerabilities.
 - `npm audit --omit=dev --audit-level=moderate`: 0 vulnerabilities.
 
-## Production API and security suite
+### Historical production API and security suite
 
 `scripts/production-audit.mjs` passed **16/16 groups** using disposable production users and data:
 
@@ -35,7 +69,7 @@ Executed 2026-08-13 against the current workspace and the production URL.
 
 Cleanup verification: **0 disposable audit users remained**.
 
-## Production browser journey
+### Historical production browser journey
 
 `scripts/production-browser-audit.mjs` passed **7/7 checkpoints** on the live domain:
 
@@ -47,7 +81,7 @@ Cleanup verification: **0 disposable audit users remained**.
 - Manual finalization, confirmed page, ICS download, and copy feedback
 - Sensitive-network-field scan and browser console check
 
-## Responsive and route matrix
+### Historical responsive and route matrix
 
 `scripts/production-responsive-audit.mjs` passed **42/42 route/viewport checks**: 14 routes at 390x844, 768x1024, and 1440x1000. It covered landing, how it works, features, demo, blog index, all three posts, login, protected create/app redirects, privacy, terms, and 404. Results: no horizontal overflow, mobile menu keyboard/Escape behavior passed, **0 application console errors and 0 warnings**.
 
@@ -55,20 +89,20 @@ Production landing performance sample: 944 ms DOMContentLoaded/load, 10 resource
 
 Latest trust-focused landing pass verified live: the “Why this wins” example, use-case strip, Blog navigation, expanded article, and explicit privacy copy were present; 390px production rendering had no horizontal overflow (`scrollWidth=375`) and no console errors.
 
-## Supabase and deployment
+### Historical Supabase and deployment
 
 - Migration `015` was applied additively. The final Supavisor session-pooler check shows remote/local `001`-`015` aligned.
 - Final remote public-schema lint: `No schema errors found`. Direct endpoint attempts timed out first; the supported session-pooler helper completed both checks successfully.
 - `guest-response` and `plan-ics` are ACTIVE at version 3.
 - Final Vercel production deployment: `dpl_H1Md1UYaao17t9AymNxyMfXjUzjm`, aliased to `plancloser.vercel.app`.
 
-## Production email verification
+### Historical production email verification
 
 - Gmail custom SMTP was configured with sender `PlanCloser <plancloserofficial@gmail.com>`.
 - The production `/auth/v1/otp` request was accepted and the message was delivered to the real mailbox.
 - The live magic link was redeemed successfully; Supabase recorded an email-confirmed user and a real email-provider sign-in.
 - Site URL is the production Vercel origin and the sole allowed redirect is the production `/app` callback.
 
-## Genuinely unverified
+### Historical unverified item
 
 - Git commit-level comparison with the previous deployment: this workspace contains no `.git` metadata, so the comparison used source/config inspection and deployed asset fingerprints.

@@ -80,4 +80,49 @@ describe('decide', () => {
     const result = decide(options, [response({ a: true, b: true, c: false }, 35), response({ a: false, b: true, c: true }, 25)]);
     expect(result.results.map(item => item.option.id)).toEqual(['c', 'a', 'b']);
   });
+  it('scores Maybe as 0.6 when the private budget covers the option', () => {
+    const result = decide(options.slice(0, 1), [
+      { availability: { a: 'maybe' }, budget: 100 },
+      { availability: { a: 'no' }, budget: 100 },
+    ]);
+    expect(result.winner?.fit).toBe(0.6);
+    expect(result.winner?.maybe).toBe(1);
+  });
+  it('uses exact integer units for the 18 Yes versus 12 Yes plus 10 Maybe tie', () => {
+    const pairedOptions = [{ ...options[0], id: 'yes' }, { ...options[1], id: 'mixed' }];
+    const responses = [
+      ...Array.from({ length: 18 }, () => ({ availability: { yes: 'yes', mixed: 'no' } as const, budget: 100 })),
+      ...Array.from({ length: 12 }, () => ({ availability: { yes: 'no', mixed: 'yes' } as const, budget: 100 })),
+      ...Array.from({ length: 10 }, () => ({ availability: { yes: 'no', mixed: 'maybe' } as const, budget: 100 })),
+    ];
+    const result = decide(pairedOptions, responses);
+    expect(result.results.map((item) => item.fit)).toEqual([18, 18]);
+    expect(result.winner?.option.id).toBe('yes');
+  });
+  it('does not let No votes contribute to eligibility or win by budget alone', () => {
+    const result = decide(options, [
+      { availability: { a: 'no', b: 'no', c: 'no' }, budget: 1000 },
+    ]);
+    expect(result.winner).toBeNull();
+    expect(result.results.every((row) => row.fit === 0)).toBe(true);
+  });
+  it('adds one 0.6 contribution for each eligible Maybe response', () => {
+    const result = decide(options.slice(0, 2), [
+      { availability: { a: 'yes', b: 'maybe' }, budget: 100 },
+      { availability: { a: 'no', b: 'maybe' }, budget: 100 },
+    ]);
+    expect(result.winner?.option.id).toBe('b');
+    expect(result.winner?.fit).toBe(1.2);
+  });
+  it('ranks five options without relying on fixed array positions', () => {
+    const fiveOptions = [
+      ...options,
+      { ...options[0], id: 'd', label: 'D', cost: 20, sortOrder: 3 },
+      { ...options[0], id: 'e', label: 'E', cost: 15, sortOrder: 4 },
+    ];
+    const result = decide(fiveOptions, [{ availability: { a: 'no', b: 'maybe', c: 'no', d: 'yes', e: 'maybe' }, budget: 100 }]);
+    expect(result.results).toHaveLength(5);
+    expect(result.results.map((row) => row.option.id)).toContain('e');
+    expect(result.winner?.option.id).toBe('d');
+  });
 });

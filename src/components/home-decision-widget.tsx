@@ -1,0 +1,100 @@
+import { useReducer } from "react";
+import { getHomeWidgetRecommendation, homeWidgetReducer, HOME_WIDGET_INITIAL_STATE, HOME_WIDGET_OPTIONS } from "../home-widget-model";
+import type { AvailabilityChoice } from "../decision-engine";
+
+type Props = { language: "en" | "ar"; onCreate: () => void };
+
+const answerLabels = {
+  en: { yes: "Yes", maybe: "Maybe", no: "No" },
+  ar: { yes: "نعم", maybe: "ربما", no: "لا" },
+} as const;
+
+export function HomeDecisionWidget({ language, onCreate }: Props) {
+  const ar = language === "ar";
+  const [{ votes, budget }, dispatch] = useReducer(homeWidgetReducer, HOME_WIDGET_INITIAL_STATE);
+  const recommendation = getHomeWidgetRecommendation(votes, budget);
+  const labels = answerLabels[language];
+  const budgetExcludedOption = recommendation.budgetExcludedOption;
+
+  function resetDemo() {
+    dispatch({ type: "reset" });
+  }
+
+  return (
+    <section className="home-decision-widget" dir={ar ? "rtl" : "ltr"} aria-labelledby="home-demo-title">
+      <div className="home-widget-heading">
+        <strong id="home-demo-title">⚡ {ar ? "جرّبها الآن" : "TRY IT LIVE"}</strong>
+        <span>{ar ? "٣ من ٤ أصدقاء صوّتوا" : "3/4 friends voted"}</span>
+      </div>
+      <p className="home-widget-context">{ar ? "مثال خيالي — صوّت للتجربة، ولن يُحفظ شيء." : "Fictional example — try a vote; nothing is saved."}</p>
+
+      <div className="home-widget-options">
+        {HOME_WIDGET_OPTIONS.map((option) => (
+          <div className="home-widget-row" key={option.id}>
+            <span className="home-widget-place">
+              <strong>{ar && option.id === "italian-bistro" ? "إيطالي" : ar && option.id === "mini-golf" ? "ميني غولف" : ar && option.id === "steakhouse" ? "مطعم ستيك" : option.label}</strong>
+              <small>~{option.cost} SAR</small>
+            </span>
+            <div className="home-widget-votes" role="group" aria-label={ar ? `تصويت ${option.label}` : `${option.label} vote`}>
+              {(["yes", "maybe", "no"] as const).map((answer: AvailabilityChoice) => (
+                <button
+                  key={answer}
+                  type="button"
+                  className={`home-vote-button ${votes[option.id] === answer ? `is-${answer}` : ""}`}
+                  aria-pressed={votes[option.id] === answer}
+                  onClick={() => dispatch({ type: "vote", optionId: option.id, choice: answer })}
+                >
+                  {labels[answer]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <label className="home-widget-budget">
+        <span>
+          <strong>{ar ? "🔒 ميزانيتك الخاصة" : "🔒 Your PRIVATE budget"}</strong>
+          <bdi>{budget} SAR</bdi>
+        </span>
+        <input
+          aria-label={ar ? "ميزانيتك الخاصة" : "Your private budget"}
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          value={budget}
+          onChange={(event) => dispatch({ type: "budget", value: Number(event.target.value) })}
+        />
+        <small>{ar ? "مخفية عن الأصدقاء" : "Hidden from friends"}</small>
+      </label>
+
+      <div className={`home-widget-result ${recommendation.winner ? "has-winner" : "no-consensus"}`} role="status" aria-live="polite">
+        {recommendation.winner ? (
+          <>
+            <strong>🏆 {ar ? "التوصية الحالية:" : "Current recommendation:"} {ar ? recommendation.winner.option.id === "mini-golf" ? "ميني غولف" : recommendation.winner.option.id === "italian-bistro" ? "مطعم إيطالي" : "مطعم ستيك" : recommendation.winner.option.label} (~{recommendation.winner.option.cost} SAR)</strong>
+            <span>{budgetExcludedOption
+              ? ar
+                ? `${budgetExcludedOption.id === "mini-golf" ? "ميني غولف" : budgetExcludedOption.id === "steakhouse" ? "مطعم ستيك" : "مطعم إيطالي"} يتجاوز ميزانيتك؛ وهذه أفضل توصية متاحة.`
+                : `${budgetExcludedOption.label} exceeds your budget; this is the best available recommendation.`
+              : ar ? "أفضل توافق متاح من أصوات المثال." : "Best fit from the sample votes."}</span>
+          </>
+        ) : (
+          <>
+            <strong>⚠ {ar ? "لا يوجد توافق" : "No Consensus"}</strong>
+            <span>{ar ? recommendation.overBudget ? "كل الخيارات تتجاوز ميزانيتك." : "كل الخيارات محددة كغير مناسبة." : recommendation.overBudget ? "Every option exceeds your budget." : "Every option is marked unavailable."}</span>
+          </>
+        )}
+      </div>
+
+      <div className="home-widget-actions">
+        <button type="button" className="home-widget-reset" onClick={resetDemo}>
+          {ar ? "إعادة التجربة" : "Reset demo"}
+        </button>
+        <button type="button" className="home-widget-create" onClick={onCreate}>
+          {ar ? "ابدأ خطة حقيقية" : "Start a real plan"}
+        </button>
+      </div>
+    </section>
+  );
+}

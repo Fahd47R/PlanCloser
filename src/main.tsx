@@ -37,6 +37,11 @@ import {
   HOME_EXAMPLE_ROWS,
 } from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
+import { HomeDecisionWidget } from "./components/home-decision-widget";
+import { PlaceDiscovery } from "./components/place-discovery";
+import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
+import { ensureOrganizerSession, requestOrganizerEmailRecovery } from "./organizer-auth";
+import { buildPlanInviteMessage, buildPlanReminderMessage, whatsappShareUrl } from "./sharing";
 import { buildIcs } from "../supabase/functions/_shared/ics";
 import "./styles.css";
 import "./account.css";
@@ -118,9 +123,6 @@ const demoResult = {
   winner: [...demoResultRows].sort((a, b) => compareAggregates(a, b))[0],
   results: demoResultRows,
 };
-const demoWinnerIndex = options.findIndex(
-  (option) => option.id === demoResult.winner.option.id,
-);
 const homeExampleWinner = [...HOME_EXAMPLE_ROWS].sort(compareAggregates)[0];
 
 function go(path: string) {
@@ -152,6 +154,9 @@ async function shareText(value: string) {
       () => undefined,
     );
   } else await copyText(value);
+}
+function whatsappShare(value: string) {
+  window.open(whatsappShareUrl(value), "_blank", "noopener,noreferrer");
 }
 function safeCalendarFilename(title: string) {
   const slug = title
@@ -215,7 +220,7 @@ async function downloadRemoteIcs(publicToken: string, title: string) {
   }
 }
 async function guestResponse(
-  action: "submit" | "edit",
+  action: "submit" | "edit" | "load",
   payload: Record<string, unknown>,
 ) {
   const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -405,7 +410,7 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
   "PlanCloser removes the last mile of group coordination with a simple, private decision flow.": "يحل PlanCloser المرحلة الأخيرة من تنسيق المجموعة عبر مسار قرار بسيط وخاص.",
   "A focused tool for turning vague group messages into a clear, confirmed plan.": "أداة مركزة تحول رسائل المجموعة الغامضة إلى خطة واضحة ومؤكدة.",
   "Practical notes on group decisions, private budgets, and better coordination.": "ملاحظات عملية حول قرارات المجموعة والميزانيات الخاصة والتنسيق الأفضل.",
-  "Create a plan": "أنشئ خطة", "Add up to 3 options": "أضف حتى ٣ خيارات", "Share the guest link": "شارك رابط الضيوف",
+  "Create a plan": "أنشئ خطة", "Add up to 5 options": "أضف حتى ٥ خيارات", "Share the guest link": "شارك رابط الضيوف",
   "Guests vote without accounts": "يصوت الضيوف بدون حسابات", "Availability + private budget are evaluated": "يتم تقييم التوافر والميزانية الخاصة",
   "PlanCloser selects the strongest option": "يختار PlanCloser الخيار الأقوى", "Everyone gets the confirmed plan": "يحصل الجميع على الخطة المؤكدة",
   "Account-free guest voting": "تصويت الضيوف بلا حساب", "Private budget voting": "تصويت الميزانية الخاصة", "Automatic decision making": "اتخاذ القرار تلقائياً",
@@ -427,6 +432,12 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
   "Private budget voting lets each guest share a genuine comfort limit without exposing it to the host or other guests.": "يتيح تصويت الميزانية الخاصة لكل ضيف مشاركة حده المريح الحقيقي دون كشفه للمنظم أو الضيوف الآخرين.",
   "Guest budgets are stored as private decision inputs.": "تُخزن ميزانيات الضيوف كمدخلات قرار خاصة.", "PlanCloser privacy": "خصوصية PlanCloser", "PlanCloser terms": "شروط PlanCloser",
   "Log in to PlanCloser": "تسجيل الدخول إلى PlanCloser", "Use an email magic link. Guests never need an account.": "استخدم رابط دخول عبر البريد الإلكتروني. لا يحتاج الضيوف إلى حساب.",
+  "Save your plan for later": "احفظ خطتك لوقت لاحق", "Save with email": "احفظ بالبريد الإلكتروني", "Maybe later": "ربما لاحقاً",
+  "WhatsApp invite": "دعوة عبر واتساب", "Send reminder": "أرسل تذكيراً", "If needed": "إذا لزم الأمر", Yes: "نعم", No: "لا",
+  "Note for the organizer": "ملاحظة للمنظم", "Only the organizer can see this note.": "لا يستطيع رؤية هذه الملاحظة سوى المنظم.", "Your previous response was securely recognized on this device. You can update it while voting is open.": "تم التعرّف بأمان على ردك السابق في هذا الجهاز. يمكنك تحديثه ما دام التصويت مفتوحاً.",
+  "We couldn’t restore your saved response. Refresh this page before submitting changes.": "تعذر استعادة ردك المحفوظ. حدّث الصفحة قبل إرسال أي تغييرات.",
+  "Re-enter your private budget to update your response.": "أعد إدخال ميزانيتك الخاصة لتحديث ردك.",
+  "Add between two and five options.": "أضف خيارين إلى خمسة خيارات.", "Remove last option": "احذف الخيار الأخير",
   Email: "البريد الإلكتروني", "Send magic link": "أرسل رابط الدخول", "Check your email for the secure magic link.": "تحقق من بريدك للحصول على رابط الدخول الآمن.",
   "Check your inbox": "تحقق من صندوق الوارد", "Email sent": "تم إرسال البريد", "Use a different email": "استخدم بريداً آخر",
   "Your email is used only for organizer authentication.": "يُستخدم بريدك فقط لمصادقة المنظم.", "Close confirmation": "إغلاق التأكيد",
@@ -1128,19 +1139,13 @@ function Landing({
                 {ar ? "جرّب العرض" : "Try the demo"} <ChevronRight size={16} />
               </button>
             </div>
-            <div className="proof-row">
-              <span>
-                <UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}
-              </span>
-              <span>
-                <ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}
-              </span>
-              <span>
-                <CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}
-              </span>
-            </div>
           </div>
-          <DecisionDemo />
+          <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
+          <div className="proof-row hero-proof-row">
+            <span><UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}</span>
+            <span><ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}</span>
+            <span><CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}</span>
+          </div>
         </section>
         <section className="quick-steps" aria-label="How PlanCloser works">
           <div>
@@ -1175,89 +1180,6 @@ function Landing({
   );
 }
 
-const demoActivities = options.map((option, index) => ({
-  name: option.label,
-  meta: `${option.date} · ${option.time} · SAR ${option.cost}`,
-  image: [
-    "/assets/activity-italian-dinner.webp",
-    "/assets/activity-riverside-hike.webp",
-    "/assets/activity-glow-putt.webp",
-  ][index],
-  people: demoResult.results[index].available,
-  tone: ["coral", "blue", "teal"][index],
-}));
-function DecisionDemo() {
-  const { language } = useLanguage();
-  const ar = language === "ar";
-  const avatarFaces = [
-    { src: "/assets/avatar-maya.webp", alt: "Maya" },
-    { src: "/assets/avatar-jordan.webp", alt: "Jordan" },
-    { src: "/assets/avatar-sam.webp", alt: "Sam" },
-  ];
-  return (
-    <div
-      className="decision-demo"
-      aria-label="Three choices becoming one confirmed plan"
-    >
-      <div className="demo-labels">
-        <span>{ar ? "خياراتك" : "Your options"}</span>
-        <span>{ar ? "التوافق الخاص" : "Private fit"}</span>
-      </div>
-      {demoActivities.map((item, i) => (
-        <div
-          className={"activity-choice " + (i === demoWinnerIndex ? "winner" : "")}
-          key={item.name}
-        >
-          <img
-            src={item.image}
-            alt=""
-            width="640"
-            height="480"
-            decoding="async"
-          />
-          <span className="activity-copy">
-            <strong>{item.name}</strong>
-            <small>{item.meta}</small>
-          </span>
-          <span
-            className="mini-faces"
-            aria-label={`${item.people} friends available`}
-          >
-            {Array.from({ length: item.people }, (_, k) => {
-              const face = avatarFaces[k % avatarFaces.length];
-              return (
-                <img
-                  key={k}
-                  src={face.src}
-                  alt={k < 3 ? face.alt : ""}
-                  width="128"
-                  height="128"
-                  loading="lazy"
-                  decoding="async"
-                />
-              );
-            })}
-          </span>
-          <ShieldCheck className="budget-shield" size={22} />
-          {i === demoWinnerIndex && (
-            <CheckCircle className="winner-check" size={28} weight="fill" />
-          )}
-        </div>
-      ))}
-      <div className="confirmation-ticket">
-        <Ticket size={28} weight="duotone" />
-        <span>
-            <small>{ar ? "الخطة مؤكدة" : "PLAN CONFIRMED"}</small>
-          <strong>{demoResult.winner.option.label}</strong>
-          <em>
-            {demoResult.winner.option.date} · {demoResult.winner.option.time}
-          </em>
-        </span>
-        <CheckCircle size={28} weight="fill" />
-      </div>
-    </div>
-  );
-}
 function DecisionStory() {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -1592,7 +1514,7 @@ function Create({
               <>
                 <h3>When could you go?</h3>
                 <p className="muted">
-                  Add 2–3 options. Friends will choose what works for them.
+                  Add 2–5 options. Friends will choose what works for them.
                 </p>
                 {options.map((o, i) => (
                   <div className="option-line" key={o.id}>
@@ -1893,17 +1815,25 @@ type CreateOptionInput = {
   time: string;
   location: string;
   cost: string;
+  placeName?: string;
+  placeCategory?: string;
+  placeProvider?: string;
+  placeProviderId?: string;
+  placeLatitude?: number | null;
+  placeLongitude?: number | null;
+  placePriceLevel?: string;
 };
 type CreateDraft = {
   title: string;
   description: string;
   location: string;
+  discoveryCity: string;
   currency: string;
   expectedParticipants: string;
   closeAt: string;
   optionInputs: CreateOptionInput[];
 };
-const CREATE_DRAFT_KEY = "plancloser:create-draft:v1";
+const CREATE_DRAFT_KEY = "plancloser:create-draft:v2";
 function newOptionInput(index: number): CreateOptionInput {
   const date = new Date(Date.now() + (7 + index) * 86400000);
   date.setHours(index % 2 ? 19 : 18, 0, 0, 0);
@@ -1925,6 +1855,7 @@ function loadCreateDraft(): CreateDraft | null {
       description:
         typeof parsed.description === "string" ? parsed.description : "",
       location: typeof parsed.location === "string" ? parsed.location : "",
+      discoveryCity: typeof parsed.discoveryCity === "string" ? parsed.discoveryCity : "Madinah",
       currency:
         typeof parsed.currency === "string" ? parsed.currency : "SAR",
       expectedParticipants:
@@ -1932,9 +1863,12 @@ function loadCreateDraft(): CreateDraft | null {
           ? parsed.expectedParticipants
           : "",
       closeAt: typeof parsed.closeAt === "string" ? parsed.closeAt : "",
-      optionInputs: parsed.optionInputs.slice(0, 3).map((item, index) => ({
+      optionInputs: parsed.optionInputs.slice(0, 5).map((item, index) => ({
         ...newOptionInput(index),
         ...(item && typeof item === "object" ? item : {}),
+        ...(item && typeof item === "object" && item.placeProvider === "google"
+          ? { placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
+          : {}),
       })),
     };
   } catch {
@@ -1946,8 +1880,10 @@ function RealCreate({
   onPublished,
 }: {
   onBack: () => void;
-  onPublished: (token: string) => void;
+  onPublished: (planId: string, token: string) => void;
 }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const initialDraft = useRef(loadCreateDraft()).current;
   const [step, setStep] = useState(1);
   const [title, setTitle] = useState(initialDraft?.title ?? "");
@@ -1955,6 +1891,7 @@ function RealCreate({
     initialDraft?.description ?? "",
   );
   const [location, setLocation] = useState(initialDraft?.location ?? "");
+  const [discoveryCity, setDiscoveryCity] = useState(initialDraft?.discoveryCity ?? "Madinah");
   const [currency, setCurrency] = useState(initialDraft?.currency ?? "SAR");
   const [expectedParticipants, setExpectedParticipants] = useState(
     initialDraft?.expectedParticipants ?? "",
@@ -1967,8 +1904,31 @@ function RealCreate({
   const [optionInputs, setOptionInputs] = useState<CreateOptionInput[]>(() =>
     initialDraft?.optionInputs?.length && initialDraft.optionInputs.length >= 2
       ? initialDraft.optionInputs
-      : [newOptionInput(0), newOptionInput(1)],
+      : [newOptionInput(0), newOptionInput(1), newOptionInput(2)],
   );
+  useEffect(() => {
+    const savedGooglePlaces = initialDraft?.optionInputs?.filter((item) => item.placeProvider === "google" && item.placeProviderId) ?? [];
+    if (!savedGooglePlaces.length) return;
+    let active = true;
+    void hydratePlaceOptions(savedGooglePlaces.map((item, index) => ({
+      id: `draft-${index}`,
+      place_provider: item.placeProvider,
+      place_provider_id: item.placeProviderId,
+      place_category: item.placeCategory,
+    })), (name, args) => requireSupabase().functions.invoke(name, args)).then((resolved) => {
+      if (!active) return;
+      setOptionInputs((current) => current.map((item) => {
+        if (item.placeProvider !== "google" || !item.placeProviderId) return item;
+        const resolvedPlace = resolved.find((place) => place.place_provider_id === item.placeProviderId);
+        return resolvedPlace ? {
+          ...item,
+          placeName: typeof resolvedPlace.place_name === "string" ? resolvedPlace.place_name : undefined,
+          placePriceLevel: typeof resolvedPlace.place_price_level === "string" ? resolvedPlace.place_price_level : undefined,
+        } : item;
+      }));
+    });
+    return () => { active = false; };
+  }, [initialDraft]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -1978,16 +1938,20 @@ function RealCreate({
         title,
         description,
         location,
+        discoveryCity,
         currency,
         expectedParticipants,
         closeAt,
-        optionInputs,
+        optionInputs: optionInputs.map((item) => item.placeProvider === "google"
+          ? { ...item, placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
+          : item),
       } satisfies CreateDraft),
     );
   }, [
     title,
     description,
     location,
+    discoveryCity,
     currency,
     expectedParticipants,
     closeAt,
@@ -2013,25 +1977,64 @@ function RealCreate({
       throw new Error("Enter an expected group size between 2 and 500.");
   }
   function parsedOptions() {
-    if (optionInputs.length < 2 || optionInputs.length > 3)
-      throw new Error("Add two or three options.");
+    if (optionInputs.length < 2 || optionInputs.length > 5)
+      throw new Error("Add between two and five options.");
     return optionInputs.map((item) => {
       const startsAt = new Date(`${item.date}T${item.time}`);
       const cost = Number(item.cost);
       if (
         Number.isNaN(startsAt.getTime()) ||
         startsAt <= new Date() ||
+        !item.cost.trim() ||
         !Number.isFinite(cost) ||
         cost < 0 ||
         cost > 1_000_000
       ) {
-        throw new Error("Check each future date, time, and cost.");
+        throw new Error("Check each future date, time, and estimated cost. Choose Free, a price tier, or enter a custom amount.");
       }
       return {
         starts_at: startsAt.toISOString(),
         location: item.location.trim() || location.trim() || null,
         estimated_cost_minor: Math.round(cost * 100),
+        place_name: null,
+        place_category: item.placeProvider === "google" ? item.placeCategory || null : null,
+        place_provider: item.placeProvider || null,
+        place_provider_id: item.placeProviderId || null,
+        place_latitude: null,
+        place_longitude: null,
+        place_price_level: null,
       };
+    });
+  }
+  function addDiscoveredPlace(place: PlaceSuggestion) {
+    setOptionInputs((current) => {
+      let index = current.findIndex((item) => !item.placeName && !item.location);
+      if (index < 0 && current.length < 5) {
+        index = current.length;
+        return [...current, {
+          ...newOptionInput(index),
+          location: "",
+          placeName: place.name,
+          placeCategory: place.categoryId,
+          placeProvider: place.provider,
+          placeProviderId: place.id,
+          placeLatitude: place.latitude,
+          placeLongitude: place.longitude,
+          placePriceLevel: place.priceLevel,
+        }];
+      }
+      if (index < 0) return current;
+      return current.map((item, i) => i === index ? {
+        ...item,
+        location: item.location,
+        placeName: place.name,
+        placeCategory: place.categoryId,
+        placeProvider: place.provider,
+        placeProviderId: place.id,
+        placeLatitude: place.latitude,
+        placeLongitude: place.longitude,
+        placePriceLevel: place.priceLevel,
+      } : item);
     });
   }
   function validateDeadline(payload = parsedOptions()) {
@@ -2065,18 +2068,19 @@ function RealCreate({
     setError("");
     try {
       const client = requireSupabase();
-      const { data: userData } = await client.auth.getUser();
-      if (!userData.user) {
-        go("/login");
-        return;
-      }
       validateDetails();
       const deadline = new Date(closeAt);
       const payload = parsedOptions();
       validateDeadline(payload);
+      let requestKey = sessionStorage.getItem("plancloser:create-request:v1") ?? "";
+      if (!requestKey) {
+        requestKey = secureToken();
+        sessionStorage.setItem("plancloser:create-request:v1", requestKey);
+      }
       const { data, error: rpcError } = await client.rpc(
-        "create_plan_with_options",
+        "create_plan_with_options_idempotent",
         {
+          p_request_key: requestKey,
           p_title: title.trim(),
           p_description: description.trim() || null,
           p_location: location.trim() || null,
@@ -2089,7 +2093,8 @@ function RealCreate({
       );
       if (rpcError) throw rpcError;
       sessionStorage.removeItem(CREATE_DRAFT_KEY);
-      onPublished(data.public_token);
+      sessionStorage.removeItem("plancloser:create-request:v1");
+      onPublished(data.id, data.public_token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create plan.");
     } finally {
@@ -2149,6 +2154,18 @@ function RealCreate({
                       maxLength={240}
                   />
                 </label>
+                <PlaceDiscovery
+                  language={ar ? "ar" : "en"}
+                  city={discoveryCity}
+                  onCityChange={(city) => {
+                    setDiscoveryCity(city);
+                    if (["Madinah", "Riyadh", "Jeddah"].includes(city)) setCurrency("SAR");
+                    else if (city === "Dubai") setCurrency("AED");
+                    else if (city === "London") setCurrency("GBP");
+                  }}
+                  availableSlots={optionInputs.filter((item) => !item.placeName && !item.location).length + (5 - optionInputs.length)}
+                  onAddPlace={addDiscoveredPlace}
+                />
                 <div className="field-row">
                   <label>
                     Currency
@@ -2157,6 +2174,7 @@ function RealCreate({
                       onChange={(e) => setCurrency(e.target.value)}
                     >
                       <option value="SAR">SAR — Saudi riyal</option>
+                      <option value="AED">AED — UAE dirham</option>
                       <option value="USD">USD — US dollar</option>
                       <option value="EUR">EUR — Euro</option>
                       <option value="GBP">GBP — British pound</option>
@@ -2195,11 +2213,11 @@ function RealCreate({
               <>
                 <h3>When could you go?</h3>
                 <p className="muted">
-                  Add 2–3 options. Friends will choose what works for them.
+                  Add 2–5 options. Friends will choose what works for them.
                 </p>
                 {optionInputs.map((item, i) => (
                   <div className="option-line option-line-rich" key={i}>
-                    <b>Option {i + 1}</b>
+                    <b>{item.placeName ? `${item.placeName}` : `Option ${i + 1}`}</b>
                     <input
                       aria-label={`Option ${i + 1} date`}
                       type="date"
@@ -2221,20 +2239,35 @@ function RealCreate({
                         updateOption(i, "location", e.target.value)
                       }
                     />
+                    <div className="option-cost-editor">
+                    <label className="field-hint">Estimated cost per person (~{currency})
                     <input
                       aria-label={`Option ${i + 1} cost`}
                       type="number"
                       min="0"
                       max="1000000"
                       step="0.01"
-                      placeholder={`Cost in ${currency}`}
+                      placeholder="Custom amount"
+                      data-option-cost={i}
                       value={item.cost}
                       onChange={(e) => updateOption(i, "cost", e.target.value)}
                     />
+                    </label>
+                    <div className="price-quick-picks" role="group" aria-label={`Option ${i + 1} estimated price shortcuts`}>
+                      {[{ label: "Free", value: "0" }, { label: `~35 ${currency}`, value: "35" }, { label: `~65 ${currency}`, value: "65" }, { label: `~100+ ${currency}`, value: "100" }].map((tier) => (
+                        <button type="button" key={tier.value} className={item.cost === tier.value ? "chosen" : ""} aria-pressed={item.cost === tier.value} onClick={() => updateOption(i, "cost", tier.value)}>{tier.label}</button>
+                      ))}
+                      <button type="button" className={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100" ? "chosen" : ""} aria-pressed={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100"} onClick={() => {
+                        if (["0", "35", "65", "100"].includes(item.cost)) updateOption(i, "cost", "");
+                        window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-option-cost="${i}"]`)?.focus(), 0);
+                      }}>Custom amount</button>
+                    </div>
+                    <small className="field-hint">Prices are estimates, not quotes. {item.placePriceLevel && item.placePriceLevel !== "UNSPECIFIED" ? `Provider price level: ${item.placePriceLevel.toLowerCase().replace(/_/g, " ")}.` : ""}</small>
+                    </div>
                   </div>
                 ))}
                 <div className="option-actions">
-                  {optionInputs.length < 3 && (
+                  {optionInputs.length < 5 && (
                     <button
                       className="secondary"
                       onClick={() =>
@@ -2244,17 +2277,17 @@ function RealCreate({
                         ])
                       }
                     >
-                      Add third option
+                      Add option
                     </button>
                   )}
                   {optionInputs.length > 2 && (
                     <button
                       className="text-btn"
                       onClick={() =>
-                        setOptionInputs((current) => current.slice(0, 2))
+                        setOptionInputs((current) => current.slice(0, -1))
                       }
                     >
-                      Remove third option
+                      Remove last option
                     </button>
                   )}
                 </div>
@@ -2382,11 +2415,13 @@ function RealGuest({
         });
         if (rpcError) throw rpcError;
         if (!data) throw new Error("This invitation is unavailable.");
+        const options = await hydratePlaceOptions(data.options ?? [], (name, args) => client.functions.invoke(name, args));
+        const hydratedPlan = { ...data, options };
         if (active) {
-          setPlan(data);
+          setPlan(hydratedPlan);
           setSelected(
             Object.fromEntries(
-              (data.options ?? []).map((o: any) => [o.id, false]),
+              (hydratedPlan.options ?? []).map((o: any) => [o.id, false]),
             ),
           );
         }
@@ -2625,11 +2660,15 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
           client.rpc("get_public_plan", { p_public_token: publicToken }),
         ]);
         if (confirmed.error) throw confirmed.error;
-        if (active)
+        const options = await hydratePlaceOptions(publicPlan.data?.options ?? [], (name, args) => client.functions.invoke(name, args));
+        if (active) {
+          const winner = options.find((option: any) => option.id === confirmed.data?.winner?.id) ?? confirmed.data?.winner;
           setData({
             ...confirmed.data,
-            options: publicPlan.data?.options ?? [],
+            winner,
+            options,
           });
+        }
       } catch (e) {
         if (active)
           setError(
@@ -2679,6 +2718,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
       </>
     );
   const winner = data.winner;
+  const isOrganizerOverride = data.decision_source === "organizer_override";
   const winnerResult = data.finalization?.results?.find(
     (r: any) => r.option_id === winner.id,
   );
@@ -2689,73 +2729,61 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
   const hasBudgetAggregate =
     total >= 3 && Number.isFinite(winnerResult?.budget_compatible_count);
   const winningOption = {
-    label: data.title,
+    label: winner.place_name || data.title,
     date: formatDate(winner.starts_at),
     time: formatTime(winner.starts_at),
     location: winner.location || data.default_location || "",
     cost: winner.estimated_cost_minor / 100,
   };
-  const details = `${data.title} — ${winningOption.date} at ${winningOption.time}, ${winningOption.location}.`;
+  const details = `${data.title} — ${winningOption.label}, ${winningOption.date} at ${winningOption.time}, ${winningOption.location}.`;
   return (
     <>
       <Nav onCreate={() => go("/create")} />
       <main className="confirmed">
         <div className="confirmed-left">
           <Pill green>
-            <Check size={12} /> Voting closed
+            <Check size={12} /> {isOrganizerOverride ? "Organizer override" : "Voting closed"}
           </Pill>
           <h1>
-            Decision made.
+            {isOrganizerOverride ? "Organizer choice." : "Decision made."}
             <br />
             <em>Plan confirmed.</em>
           </h1>
           <p>
-            Based on availability and budget fit, we picked the best option that
-            works for the most people.
+            {isOrganizerOverride
+              ? "The organizer selected this option manually. This is not a group-consensus result."
+              : "Based on availability and budget fit, PlanCloser selected the strongest eligible option. Individual budgets remain private."}
           </p>
-          <div className="metric-row">
-            <div>
-              <b>{total}</b>
-              <span>Total responses</span>
+          {isOrganizerOverride ? (
+            <div className="metric-row">
+              <div><b>{total}</b><span>Responses received</span></div>
             </div>
-            <div>
-              <b>
-                {total ? Math.round((availabilityCount / total) * 100) : 0}%
-              </b>
-              <span>Available to attend</span>
+          ) : (
+            <div className="metric-row">
+              <div><b>{total}</b><span>Total responses</span></div>
+              <div>
+                <b>{total ? Math.round((availabilityCount / total) * 100) : 0}%</b>
+                <span>Available to attend</span>
+              </div>
+              <div>
+                <b>{hasBudgetAggregate ? `${Math.round(((winnerResult?.budget_compatible_count ?? 0) / total) * 100)}%` : "Private"}</b>
+                <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
+              </div>
             </div>
-            <div>
-              <b>
-                {hasBudgetAggregate
-                  ? Math.round(
-                      ((winnerResult?.budget_compatible_count ?? 0) / total) *
-                        100,
-                    )
-                  : "Private"}
-                {hasBudgetAggregate ? "%" : ""}
-              </b>
-              <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
-            </div>
-          </div>
+          )}
           <div className="winner-note">
             <Check size={19} />
             <span>
-              <b>
-                {winningOption.date} · {winningOption.time} works for the most
-                people
-              </b>
-              <small>
-                {availabilityCount} of {total} respondents were available.
-                Budget-derived fit details remain private.
-              </small>
+              <b>{isOrganizerOverride ? "Organizer-selected option" : `${winningOption.date} · ${winningOption.time} was selected by the decision rules`}</b>
+              <small>{isOrganizerOverride ? "The group did not vote this option into a consensus result." : `${availabilityCount} of ${total} respondents were available. Budget-derived fit details remain private.`}</small>
             </span>
           </div>
         </div>
         <div className="confirmed-card">
-          <Pill green>Confirmed</Pill>
+          <Pill green>{isOrganizerOverride ? "Organizer override" : "Confirmed"}</Pill>
           <div className="confirmed-title">
             <div>
-              <h3>{data.title}</h3>
+              <h3>{winningOption.label}</h3>
               <span>
                 {winningOption.date} · {winningOption.time} ·{" "}
                 {formatMoney(winningOption.cost, data.currency)} · {total} responses
@@ -2766,11 +2794,8 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
           <div className="why">
             <Sparkles size={17} />
             <span>
-              <b>Selected because it works for the most people</b>
-              <small>
-                PlanCloser applied the same deterministic availability-and-budget
-                rules while keeping individual budget signals private.
-              </small>
+              <b>{isOrganizerOverride ? "Manually selected by the organizer" : "Selected by PlanCloser’s decision rules"}</b>
+              <small>{isOrganizerOverride ? "This override is recorded in plan history and is not represented as group consensus." : "The deterministic availability-and-budget rules were applied while individual budget signals stayed private."}</small>
             </span>
           </div>
           <div className="card-actions">
@@ -2802,13 +2827,13 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
                         : "Alternative option"}
                     </b>
                     <small>
-                      {Number.isFinite(r.fit_count)
+                      {isOrganizerOverride ? "Not selected by the organizer." : Number.isFinite(r.fit_count)
                         ? `${r.fit_count} people could attend within budget`
                         : `${r.availability_count ?? 0} people were available`}
                     </small>
                   </span>
                   <strong>
-                    {Number.isFinite(r.fit_count) && total
+                    {isOrganizerOverride ? "—" : Number.isFinite(r.fit_count) && total
                       ? `${Math.round((r.fit_count / total) * 100)}%`
                       : "Private"}
                   </strong>
@@ -2831,11 +2856,13 @@ function RealGuestFlow({
   const [plan, setPlan] = useState<any>(null);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [selected, setSelected] = useState<Record<string, "yes" | "maybe" | "no">>({});
   const [name, setName] = useState("");
   const [budget, setBudget] = useState<number | null>(null);
+  const [note, setNote] = useState("");
   const [saved, setSaved] = useState(false);
   const [hasResponse, setHasResponse] = useState(false);
+  const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
@@ -2847,17 +2874,39 @@ function RealGuestFlow({
         });
         if (rpcError) throw rpcError;
         if (!data) throw new Error("This invitation is unavailable.");
+        const options = await hydratePlaceOptions(data.options ?? [], (name, args) => client.functions.invoke(name, args));
+        const hydratedPlan = { ...data, options };
         if (active) {
-          setPlan(data);
-          setSelected(
-            Object.fromEntries(
-              (data.options ?? []).map((o: any) => [o.id, false]),
-            ),
-          );
-          setHasResponse(
-            sessionStorage.getItem(`plancloser:saved:${publicToken}`) === "1" ||
-              Boolean(sessionStorage.getItem(`plancloser:edit:${publicToken}`)),
-          );
+          setPlan(hydratedPlan);
+          const initial = Object.fromEntries((hydratedPlan.options ?? []).map((o: any) => [o.id, "no"]));
+          setSelected(initial);
+          const editToken = localStorage.getItem(`plancloser:edit:${publicToken}`) ?? sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? "";
+          if (editToken) {
+            localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+            setHasResponse(true);
+            try {
+              const previous = await guestResponse("load", { p_public_token: publicToken, p_edit_token: editToken });
+              if (active && previous?.response) {
+                setName(previous.response.guest_name ?? "");
+                // Budget remains server-only; a returning guest re-enters it before updating.
+                setBudget(null);
+                setNote(previous.response.note ?? "");
+                setSelected({ ...initial, ...(previous.response.availability ?? {}) });
+                setHasResponse(true);
+                setRecoveryUnavailable(false);
+              }
+            } catch (restoreError) {
+              const invalidEditToken = restoreError instanceof Error && restoreError.message === "Invitation or edit link is invalid.";
+              if (invalidEditToken) {
+                localStorage.removeItem(`plancloser:edit:${publicToken}`);
+                sessionStorage.removeItem(`plancloser:edit:${publicToken}`);
+                setHasResponse(false);
+              } else {
+                setRecoveryUnavailable(true);
+                setError("We couldn’t restore your saved response. Refresh this page before submitting changes.");
+              }
+            }
+          }
         }
       } catch (e) {
         if (active)
@@ -2873,6 +2922,7 @@ function RealGuestFlow({
   const guestOptions =
     plan?.options?.map((o: any) => ({
       id: o.id,
+      name: o.place_name || "",
       date: formatDate(o.starts_at),
       time: formatTime(o.starts_at),
       location: o.location || plan.location || "",
@@ -2897,65 +2947,27 @@ function RealGuestFlow({
     setBusy(true);
     setError("");
     try {
-      const editToken = hasResponse
-        ? sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? secureToken()
-        : sessionStorage.getItem(`plancloser:pending-edit:${publicToken}`) ??
-          sessionStorage.getItem(`plancloser:edit:${publicToken}`) ??
-          secureToken();
+      const editToken = localStorage.getItem(`plancloser:edit:${publicToken}`) ?? secureToken();
+      const responsePayload = {
+        p_public_token: publicToken,
+        p_edit_token: editToken,
+        p_guest_name: name.trim().replace(/\s+/g, " "),
+        p_budget_max_minor: Math.round((budget ?? 0) * 100),
+        p_availability: selected,
+        p_guest_note: note.trim() || null,
+      };
+      // Persist this credential before the first request so a lost response can
+      // safely retry with the same idempotency key and edit identity.
+      localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
       if (hasResponse) {
-        try {
-          await guestResponse("edit", {
-            p_public_token: publicToken,
-            p_edit_token: editToken,
-            p_guest_name: name,
-            p_budget_max_minor: Math.round((budget ?? 0) * 100),
-            p_availability: selected,
-          });
-        } catch (editError) {
-          if (
-            !(editError instanceof Error) ||
-            editError.message !== "Invitation or edit link is invalid."
-          ) {
-            throw editError;
-          }
-          const submissionKey = sessionStorage.getItem(
-            `plancloser:submission:${publicToken}`,
-          );
-          if (!submissionKey) throw editError;
-          sessionStorage.setItem(
-            `plancloser:pending-edit:${publicToken}`,
-            editToken,
-          );
-          await guestResponse("submit", {
-            p_public_token: publicToken,
-            p_submission_key: submissionKey,
-            p_edit_token: editToken,
-            p_guest_name: name,
-            p_budget_max_minor: Math.round((budget ?? 0) * 100),
-            p_availability: selected,
-          });
-        }
+        await guestResponse("edit", responsePayload);
       } else {
-        const submissionKey =
-          sessionStorage.getItem(`plancloser:submission:${publicToken}`) ??
-          secureToken();
-        sessionStorage.setItem(
-          `plancloser:submission:${publicToken}`,
-          submissionKey,
-        );
-        sessionStorage.setItem(`plancloser:pending-edit:${publicToken}`, editToken);
-        await guestResponse("submit", {
-          p_public_token: publicToken,
-          p_submission_key: submissionKey,
-          p_edit_token: editToken,
-          p_guest_name: name,
-          p_budget_max_minor: Math.round((budget ?? 0) * 100),
-          p_availability: selected,
-        });
+        const submissionKey = localStorage.getItem(`plancloser:submission:${publicToken}`) ?? secureToken();
+        localStorage.setItem(`plancloser:submission:${publicToken}`, submissionKey);
+        await guestResponse("submit", { ...responsePayload, p_submission_key: submissionKey });
       }
-      sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
-      sessionStorage.setItem(`plancloser:saved:${publicToken}`, "1");
-      sessionStorage.removeItem(`plancloser:pending-edit:${publicToken}`);
+      localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+      localStorage.setItem(`plancloser:saved:${publicToken}`, "1");
       setHasResponse(true);
       setSaved(true);
     } catch (e) {
@@ -3056,11 +3068,9 @@ function RealGuestFlow({
           {plan.description ||
             "Help the host find a time that works for everyone."}
         </p>
-        {hasResponse && !saved && !name && (
+        {hasResponse && !saved && (
           <p className="edit-safety-note" role="status">
-            You already responded on this device. For privacy, saved answers are
-            not downloaded again. Re-enter every answer below to replace your
-            response.
+            Your previous response was securely recognized on this device. You can update it while voting is open.
           </p>
         )}
         <div className="guest-section">
@@ -3079,27 +3089,30 @@ function RealGuestFlow({
           <h4 id="availability-question">Which times work for you?</h4>
           <div role="group" aria-labelledby="availability-question">
           {guestOptions.map((o: any) => (
-            <button
-              className={"vote-option " + (selected[o.id] ? "selected" : "")}
-              key={o.id}
-              type="button"
-              aria-pressed={Boolean(selected[o.id])}
-              onClick={() => setSelected((s) => ({ ...s, [o.id]: !s[o.id] }))}
-            >
-              <span className="check-box">
-                {selected[o.id] && <Check size={14} />}
-              </span>
-              <span>
-                <b>{o.date}</b>
-                <small>{o.location}</small>
-              </span>
+            <div className="vote-option" key={o.id}>
+              <span><b>{o.name || o.date}</b><small>{o.name ? `${o.date} · ${o.time} · ` : ""}{o.location}</small></span>
               <strong>{o.time}</strong>
-            </button>
+              <div className="availability-choice" role="group" aria-label={`Availability for ${o.date} ${o.time}`}>
+                {(["yes", "maybe", "no"] as const).map((choice) => (
+                  <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
+                    {choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No"}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
           </div>
         </div>
         <div className="guest-section">
+          <label>
+            Note for the organizer <small>Optional</small>
+            <span className="field-hint">Only the organizer can see this note.</span>
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="e.g. Arriving a little later" />
+          </label>
+        </div>
+        <div className="guest-section">
           <h4>What’s your budget per person?</h4>
+          {hasResponse && budget === null && <p className="field-hint">Re-enter your private budget to update your response.</p>}
           <div
             className="budget-row"
             role="group"
@@ -3147,6 +3160,7 @@ function RealGuestFlow({
           className="primary full"
           disabled={
             busy ||
+            recoveryUnavailable ||
             !name.trim() ||
             budget === null ||
             !Number.isFinite(budget) ||
@@ -3315,7 +3329,7 @@ function InfoPage({ kind }: { kind: "how" | "features" | "blog" }) {
   const items = isHow
     ? [
         "Create a plan",
-        "Add up to 3 options",
+        "Add up to 5 options",
         "Share the guest link",
         "Guests vote without accounts",
         "Availability + private budget are evaluated",
@@ -3708,17 +3722,17 @@ function Legal({ terms }: { terms: boolean }) {
       enTitle: "What plan links show",
       arTitle: "ما الذي تعرضه روابط الخطط",
       enBody:
-        "Treat an invitation link as an access link: anyone who has it can view the plan title, description, default location, options and their dates, times, locations and estimated costs, currency, deadline, and status. After voting closes, the public confirmation page shows the selected option and group-level counts. In the authenticated organizer area, the organizer can see guest names and availability. Guests do not see other guests’ individual responses. Avoid putting information in a plan that should only be shared privately.",
+        "Treat an invitation link as an access link: anyone who has it can view the plan title, description, default location, options and their dates, times, locations and estimated costs, currency, deadline, and status. After voting closes, the public confirmation page shows the selected option and group availability counts. In the authenticated organizer area, the organizer can see guest names and availability. Guests do not see other guests’ individual responses. Avoid putting information in a plan that should only be shared privately.",
       arBody:
-        "تعامل مع رابط الدعوة كرابط يتيح الوصول: يمكن لكل من يملكه الاطلاع على عنوان الخطة ووصفها وموقعها الافتراضي والخيارات وتواريخها وأوقاتها ومواقعها وتكاليفها التقديرية والعملة والموعد النهائي والحالة. وبعد إغلاق التصويت تعرض صفحة التأكيد العامة الخيار المختار والأعداد الإجمالية للمجموعة. وفي مساحة المنظم المحمية بتسجيل الدخول، يستطيع المنظم رؤية أسماء الضيوف وتوافرهم. ولا يرى الضيوف ردود الضيوف الآخرين الفردية. تجنب إضافة معلومات ينبغي أن تبقى خاصة.",
+        "تعامل مع رابط الدعوة كرابط يتيح الوصول: يمكن لكل من يملكه الاطلاع على عنوان الخطة ووصفها وموقعها الافتراضي والخيارات وتواريخها وأوقاتها ومواقعها وتكاليفها التقديرية والعملة والموعد النهائي والحالة. وبعد إغلاق التصويت تعرض صفحة التأكيد العامة الخيار المختار والأعداد الإجمالية للتوافر. وفي مساحة المنظم المحمية بتسجيل الدخول، يستطيع المنظم رؤية أسماء الضيوف وتوافرهم. ولا يرى الضيوف ردود الضيوف الآخرين الفردية. تجنب إضافة معلومات ينبغي أن تبقى خاصة.",
     },
     {
       enTitle: "Private budgets",
       arTitle: "خصوصية الميزانيات",
       enBody:
-        "A guest’s budget is stored in Supabase and evaluated by server-side decision logic. The individual amount is not shown to the organizer or other guests and is not paired with a person in the returned results. After a plan is confirmed with at least three responses, the app may show group-level budget compatibility counts.",
+        "A guest’s budget is stored in Supabase and evaluated by server-side decision logic. Neither individual budgets nor budget-derived group counts are shown to the organizer or other guests. Public confirmation pages show availability counts only.",
       arBody:
-        "تُخزّن ميزانية الضيف في Supabase وتقيّمها آلية القرار على الخادم. ولا يظهر المبلغ الفردي للمنظم أو الضيوف الآخرين، ولا يُربط باسم في النتائج المعروضة. وبعد تأكيد خطة تضم ثلاثة ردود على الأقل، قد يعرض التطبيق أعداد التوافق الإجمالية مع الميزانية.",
+        "تُخزّن ميزانية الضيف في Supabase وتقيّمها آلية القرار على الخادم. ولا تظهر الميزانيات الفردية أو أعداد التوافق الإجمالية مع الميزانية للمنظم أو الضيوف الآخرين. تعرض صفحة التأكيد العامة أعداد التوافر فقط.",
     },
     {
       enTitle: "Services and data retention",
@@ -3727,6 +3741,14 @@ function Legal({ terms }: { terms: boolean }) {
         "Supabase provides organizer authentication and stores plan and response data. Vercel hosts the PlanCloser website. Confirmed plans, plans closed without responses, and cancelled plans are automatically deleted 30 days after they end. Deletion also removes their options, guest responses, availability, and decision records. Draft and open plans are not automatically deleted while active. To request earlier deletion or ask a privacy question, email the team below. We will reply within three calendar days; this is a response timeframe and does not promise that deletion will be completed within three days.",
       arBody:
         "توفر Supabase مصادقة المنظمين وتخزّن بيانات الخطط والردود. وتستضيف Vercel موقع PlanCloser. تُحذف الخطط المؤكدة والخطط المغلقة دون ردود والخطط الملغاة تلقائياً بعد 30 يوماً من انتهائها. ويؤدي حذف الخطة إلى حذف خياراتها وردود الضيوف وبيانات التوفر وسجلات القرار المرتبطة بها. لا تُحذف المسودات والخطط المفتوحة تلقائياً ما دامت نشطة. لطلب الحذف قبل الموعد أو للاستفسار عن الخصوصية، راسل الفريق أدناه. سنرد خلال ثلاثة أيام تقويمية؛ وهذه مدة للرد وليست وعداً بإتمام الحذف خلال ثلاثة أيام.",
+    },
+    {
+      enTitle: "Optional place discovery",
+      arTitle: "اكتشاف الأماكن الاختياري",
+      enBody:
+        "If you use Near Me, the browser asks permission and sends your current coordinates to Google for that search; PlanCloser does not save those coordinates. When you add a Google place, PlanCloser stores its place ID and your own estimated cost, then requests current place details when the plan is viewed. Search text and coordinates are handled by Google under its own privacy policy. Google Maps content is subject to Google's terms and Places attribution rules. Place results are not verified reservations or price quotes.",
+      arBody:
+        "عند استخدام ميزة بالقرب مني، يطلب المتصفح إذنك ويرسل إحداثياتك الحالية إلى Google لهذا البحث فقط؛ ولا تحفظ PlanCloser هذه الإحداثيات. عند إضافة مكان من Google، تحفظ PlanCloser معرّف المكان والتكلفة التقديرية التي أدخلتها، ثم تطلب تفاصيل المكان الحالية عند عرض الخطة. تعالج Google نص البحث والإحداثيات وفق سياسة الخصوصية الخاصة بها. تخضع بيانات Google Maps لشروط Google وقواعد نسب بيانات Places إليها. نتائج البحث ليست حجوزات مؤكدة ولا عروض أسعار.",
     },
   ];
   const termsSections = [
@@ -3771,6 +3793,14 @@ function Legal({ terms }: { terms: boolean }) {
         "تسجل PlanCloser الخيارات والتقديرات التي يدخلها المستخدمون، ولا تتحقق من تفاصيل المواقع ولا تجري حجوزات أو تتولى المدفوعات. والنتيجة المؤكدة ملخص لقرار المجموعة، وليست ضماناً لموافقة كل ضيف أو استمرار توفر الخيار. ينبغي للمستخدمين مشاركة المعلومات التي يحق لهم تقديمها فقط والحفاظ على خصوصية روابط الدعوة والتعديل.",
     },
     {
+      enTitle: "Third-party place services",
+      arTitle: "خدمات الأماكن التابعة لجهات خارجية",
+      enBody:
+        "Optional place discovery is provided through Google Maps Platform. Use of Google Maps Platform content is subject to the Google Maps Platform Terms of Service and Privacy Policy. Google Maps attribution appears with place results. Google may process search and location information under its own terms and policies.",
+      arBody:
+        "تُقدّم ميزة اكتشاف الأماكن الاختيارية عبر Google Maps Platform. ويخضع استخدام محتوى Google Maps Platform لشروط الخدمة وسياسة الخصوصية الخاصة بها. يظهر الإسناد إلى Google Maps مع نتائج الأماكن. وقد تعالج Google معلومات البحث والموقع وفق شروطها وسياساتها.",
+    },
+    {
       enTitle: "Updates and contact",
       arTitle: "التحديثات والتواصل",
       enBody:
@@ -3791,6 +3821,9 @@ function Legal({ terms }: { terms: boolean }) {
             <h2>{ar ? section.arTitle : section.enTitle}</h2>
             <p>
               {ar ? section.arBody : section.enBody}
+              {section.enTitle === "Optional place discovery" || section.enTitle === "Third-party place services" ? (
+                <> <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer">Google Maps Platform Terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a> · <a href="https://developers.google.com/maps/documentation/places/web-service/policies" target="_blank" rel="noreferrer">Places policies and attribution</a></>
+              ) : null}
               {terms && section.enTitle === "Updates and contact" ? " " : ""}
               {terms && section.enTitle === "Updates and contact" && (
                 <a
@@ -4019,6 +4052,12 @@ function HostPlan({ planId }: { planId: string }) {
   const [summary, setSummary] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [anonymousOrganizer, setAnonymousOrganizer] = useState(false);
+  const [overrideOptionId, setOverrideOptionId] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
   const load = useCallback(async () => {
     try {
       const client = requireSupabase();
@@ -4027,7 +4066,8 @@ function HostPlan({ planId }: { planId: string }) {
         { p_plan_id: planId },
       );
       if (rpcError) throw rpcError;
-      setSummary(data);
+      const options = await hydratePlaceOptions(data?.options ?? [], (name, args) => client.functions.invoke(name, args));
+      setSummary(data ? { ...data, options } : data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load plan.");
     }
@@ -4035,7 +4075,32 @@ function HostPlan({ planId }: { planId: string }) {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    requireSupabase().auth.getUser().then(({ data }) => {
+      setAnonymousOrganizer(Boolean(data.user?.is_anonymous));
+    });
+  }, []);
+  async function saveRecoveryEmail() {
+    setRecoveryBusy(true);
+    setRecoveryMessage("");
+    try {
+      await requestOrganizerEmailRecovery(
+        (email, redirectTo) => requireSupabase().auth.updateUser(
+          { email },
+          { emailRedirectTo: redirectTo },
+        ),
+        recoveryEmail,
+        `${window.location.origin}/app/plans/${planId}`,
+      );
+      setRecoveryMessage("Check your email to verify recovery access. Your plan is already live.");
+    } catch (e) {
+      setRecoveryMessage(e instanceof Error ? e.message : "Unable to save this email.");
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
   async function finalize() {
+    if (!window.confirm("Close voting now and calculate the result from the responses received?")) return;
     setBusy(true);
     try {
       const client = requireSupabase();
@@ -4091,6 +4156,50 @@ function HostPlan({ planId }: { planId: string }) {
       setBusy(false);
     }
   }
+  async function reopenVoting() {
+    const wasConfirmed = summary.status === "CONFIRMED";
+    const prompt = wasConfirmed
+      ? "Reopen this confirmed plan for 24 hours? The existing result will be retained in its history, voting will reopen, and the previous winner will be cleared."
+      : "Reopen voting for this plan for another 24 hours? Existing votes will be preserved.";
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("reopen_plan_v2", {
+        p_plan_id: planId,
+        p_confirmed: wasConfirmed,
+      });
+      if (rpcError) throw rpcError;
+      await load();
+      setActionNotice("Voting has reopened for 24 hours. Existing responses are preserved and can be edited while voting is open.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to reopen voting.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function overrideWinner() {
+    const option = (summary.options ?? []).find((item: any) => item.id === overrideOptionId);
+    if (!option) {
+      setError("Choose an option to confirm.");
+      return;
+    }
+    const label = option.place_name || `${formatDate(option.starts_at)} ${formatTime(option.starts_at)}`;
+    if (!window.confirm(`Force confirm “${label}” as the organizer’s choice? This is an override, not a group-consensus result.`)) return;
+    setBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("override_plan_option", {
+        p_plan_id: planId,
+        p_option_id: overrideOptionId,
+        p_confirmed: true,
+      });
+      if (rpcError) throw rpcError;
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to apply the organizer override.");
+    } finally {
+      setBusy(false);
+    }
+  }
   if (error)
     return (
       <main className="workspace">
@@ -4110,6 +4219,13 @@ function HostPlan({ planId }: { planId: string }) {
       </main>
     );
   const link = `${window.location.origin}/p/${summary.public_token ?? ""}`;
+  const inviteMessage = buildPlanInviteMessage(link);
+  const reminderMessage = buildPlanReminderMessage(
+    summary.title,
+    link,
+    summary.total_responses,
+    Number.isInteger(summary.expected_participants) ? summary.expected_participants : null,
+  );
   return (
     <>
       <Nav onCreate={() => go("/create")} />
@@ -4120,6 +4236,8 @@ function HostPlan({ planId }: { planId: string }) {
         <div className="page-head">
           <div>
             <Pill green={summary.status === "CONFIRMED"}>{summary.status}</Pill>
+            {summary.decision_source === "organizer_override" && <Pill>Organizer override</Pill>}
+            {summary.decision_source === "algorithm" && <Pill green>Algorithm decision</Pill>}
             <h2>{summary.title}</h2>
             <p>
               {summary.total_responses} responses · closes{" "}
@@ -4130,11 +4248,28 @@ function HostPlan({ planId }: { planId: string }) {
             <button className="secondary" onClick={() => copyText(link)}>
               <Copy size={14} /> Copy invite
             </button>
-            <button className="secondary" onClick={() => shareText(link)}>
-              <Share2 size={14} /> Share invite
+            <button className="secondary" onClick={() => whatsappShare(inviteMessage)}>
+              <Share2 size={14} /> WhatsApp invite
             </button>
+            {summary.status === "OPEN" && new Date(summary.closes_at).getTime() > Date.now() && (
+              <button className="secondary" onClick={() => whatsappShare(reminderMessage)}>
+                <Share2 size={14} /> Send reminder
+              </button>
+            )}
           </div>
         </div>
+        {anonymousOrganizer && (
+          <section className="panel recovery-panel" aria-labelledby="recovery-heading">
+            <h3 id="recovery-heading">Save your plan for later</h3>
+            <p className="muted">Add your email to manage this plan from another device. Your plan is already live. If you lose this browser session before verifying an email, you may lose management access.</p>
+            <div className="field-row">
+              <label>Email<input type="email" autoComplete="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} placeholder="you@example.com" /></label>
+              <button className="primary" disabled={recoveryBusy || !recoveryEmail.includes("@")} onClick={saveRecoveryEmail}>{recoveryBusy ? "Sending…" : "Save with email"}</button>
+            </div>
+            {recoveryMessage && <p role="status" className="muted">{recoveryMessage}</p>}
+            <button className="text-btn" onClick={() => setAnonymousOrganizer(false)}>Maybe later</button>
+          </section>
+        )}
         {summary.status === "NO_CONSENSUS" && (
           <div className="panel" role="status">
             <h3>No suitable option found</h3>
@@ -4144,6 +4279,7 @@ function HostPlan({ planId }: { planId: string }) {
           </div>
         )}
         <div className="create-grid">
+          {actionNotice && <p className="host-action-notice" role="status">{actionNotice}</p>}
           <div className="panel">
             <h3>Response progress</h3>
             <div className="metric-row">
@@ -4161,14 +4297,11 @@ function HostPlan({ planId }: { planId: string }) {
               <div className="respondents" key={option.id}>
                 <div>
                   <span>
-                    {formatDate(option.starts_at)} ·{" "}
+                  {option.place_name ? `${option.place_name} · ` : ""}{formatDate(option.starts_at)} ·{" "}
                     {formatTime(option.starts_at)}
                   </span>
                   <span>
-                    {option.availability_count} available ·{" "}
-                    {option.budget_compatible_count == null
-                      ? "budget fit stays private while voting is open"
-                      : `${option.budget_compatible_count} fit budget`}
+                    {option.availability_count} yes · {option.maybe_count ?? 0} maybe
                   </span>
                 </div>
               </div>
@@ -4183,13 +4316,13 @@ function HostPlan({ planId }: { planId: string }) {
                 </div>
               </div>
             ))}
+            {(summary.respondents ?? []).filter((r: any) => r.note).map((r: any) => (
+              <p className="muted" key={`note-${r.id}`}><b>{r.guest_name}:</b> {r.note}</p>
+            ))}
           </div>
           <div className="panel share-panel">
             <h3>Plan controls</h3>
-            <p className="muted">
-              Budget values remain server-only. This view shows only aggregate
-              compatibility.
-            </p>
+            <p className="muted">Individual budgets and budget-derived totals stay private.</p>
             {summary.status === "OPEN" && (
               <>
                 <button
@@ -4216,12 +4349,31 @@ function HostPlan({ planId }: { planId: string }) {
               </>
             )}
             {summary.status === "CONFIRMED" && (
-              <button
-                className="primary full"
-                onClick={() => go(`/plan/${summary.public_token}/confirmed`)}
-              >
-                Open confirmed plan <ArrowRight size={16} />
-              </button>
+              <>
+                <button className="primary full" onClick={() => go(`/plan/${summary.public_token}/confirmed`)}>
+                  Open confirmed plan <ArrowRight size={16} />
+                </button>
+                <button className="secondary full" disabled={busy} onClick={reopenVoting}>Reopen voting (+24 hours)</button>
+              </>
+            )}
+            {["NO_CONSENSUS", "CLOSED_NO_RESPONSES"].includes(summary.status) && (
+              <button className="secondary full" disabled={busy} onClick={reopenVoting}>Reopen voting (+24 hours)</button>
+            )}
+            {["OPEN", "NO_CONSENSUS"].includes(summary.status) && (
+              <section className="host-override-controls" aria-labelledby="override-heading">
+                <h4 id="override-heading">Force confirm / Host override</h4>
+                <p className="muted">Choose a valid plan option. Guests will see that this was your choice, not a group consensus.</p>
+                <label>
+                  Option to confirm
+                  <select value={overrideOptionId} onChange={(event) => setOverrideOptionId(event.target.value)}>
+                    <option value="">Choose an option</option>
+                    {(summary.options ?? []).filter((option: any) => new Date(option.starts_at).getTime() > Date.now()).map((option: any) => (
+                      <option key={option.id} value={option.id}>{option.place_name || `${formatDate(option.starts_at)} · ${formatTime(option.starts_at)}`}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="secondary full" disabled={busy || !overrideOptionId} onClick={overrideWinner}>Confirm selected option as organizer</button>
+              </section>
             )}
           </div>
         </div>
@@ -4250,7 +4402,7 @@ function NotFound() {
   );
 }
 
-function OrganizerGate({ children }: { children: React.ReactNode }) {
+function OrganizerGate({ children, allowAnonymous = false }: { children: React.ReactNode; allowAnonymous?: boolean }) {
   const [state, setState] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -4259,10 +4411,8 @@ function OrganizerGate({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const client = requireSupabase();
-        const { data: sessionData, error: sessionError } =
-          await client.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!sessionData.session) {
+        const session = await ensureOrganizerSession(client.auth, allowAnonymous);
+        if (!session) {
           if (active) go("/login");
           return;
         }
@@ -4278,7 +4428,7 @@ function OrganizerGate({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [allowAnonymous]);
   if (state === "ready") return <>{children}</>;
   if (state === "error")
     return (
@@ -4550,10 +4700,10 @@ function App() {
   const create = () => go("/create");
   if (normalizedPath === "/create")
     return (
-      <OrganizerGate>
+      <OrganizerGate allowAnonymous>
         <RealCreate
           onBack={() => go("/")}
-          onPublished={(token) => go(`/p/${token}`)}
+          onPublished={(planId) => go(`/app/plans/${planId}?published=1`)}
         />
       </OrganizerGate>
     );
