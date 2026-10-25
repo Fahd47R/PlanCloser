@@ -32,6 +32,15 @@ Checks for the current integrated working tree. Production was not modified, mig
 - The local browser could not access the local Vite server due sandbox socket restrictions; visual/mobile/RTL browser E2E remains unverified.
 - The final lint/type/build/unit results above are local. Do not infer staging front-end journey, provider integration, email delivery, or production readiness from those results.
 
+### Final live staging attempt (2026-10-25)
+
+- Vercel account inspection reported `hobby`; official Vercel plan documentation describes Hobby as free with included usage limits and pausing after limit exhaustion. No billing was enabled. Existing `plancloser` Production variables were left unchanged. Two variables were added with target `preview` only: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, scoped to isolated staging. No service-role or other server credential was added.
+- The Vercel Git deployment context returned no linked Git projects. A staging branch was pushed to the private GitHub repository at commit `1b55d04` (`codex/plancloser-final-staging-verification`); repository `main` was not changed. Vercel did not create an automatic deployment.
+- Manual Preview deployment from that Git ref failed with Vercel API `400 incorrect_git_source_info`; creating an isolated `plancloser-staging` Git project failed with `400 repo_not_found`. This indicates the Vercel account's Git provider connection cannot resolve/access the private repository. No deployment or new Vercel project was created.
+- A Browser Use request to navigate to the staging Supabase origin was declined by the user. Per the browser security response, no further browser, alternate-browser, raw network, shell, or indirect requests to that origin were attempted. No anonymous signup, email, guest Edge Function, Places request, or browser journey was executed in this final attempt.
+- There is no staging URL, and no Vercel Preview target or social unfurl response was tested. The earlier staging SQL suite remains the only live application-backend integration evidence.
+- Continuing live verification requires user-approved browser access to the origin and a Vercel-to-GitHub connection for the private repository (or another approved preview deployment path). Email recovery additionally requires a designated staging test mailbox and staging Auth email configuration. Live Google Places additionally requires a server-side key, provider restrictions/quotas, and explicit billing approval if charges apply.
+
 ## Historical production audit snapshot (2026-08-13)
 
 The following original audit notes describe the earlier release state only. They do not verify Release A or the current production state.
