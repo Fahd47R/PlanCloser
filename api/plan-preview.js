@@ -3,6 +3,12 @@ import { readFile } from "node:fs/promises";
 const APP_URL = "https://plancloser.vercel.app";
 const APP_SHELL_PATH = new URL("../dist/index.html", import.meta.url);
 
+function getCanonicalOrigin() {
+  const deploymentOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null;
+  if (process.env.VERCEL_ENV === "preview") return deploymentOrigin;
+  return process.env.APP_URL || deploymentOrigin || APP_URL;
+}
+
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -32,6 +38,8 @@ export function createPlanPreviewHandler({ fetchImpl = fetch, readShell = () => 
     || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
     || process.env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !publicKey) return response.status(503).send("Preview unavailable");
+  const canonicalOrigin = getCanonicalOrigin();
+  if (!canonicalOrigin) return response.status(503).send("Preview unavailable");
 
   try {
     const planResult = await fetchImpl(`${supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/get_public_plan`, {
@@ -45,8 +53,6 @@ export function createPlanPreviewHandler({ fetchImpl = fetch, readShell = () => 
     if (!plan || typeof plan.title !== "string" || !Array.isArray(plan.options)) {
       return response.status(404).end();
     }
-    const canonicalOrigin = process.env.APP_URL
-      || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : APP_URL);
     const inviteUrl = `${canonicalOrigin.replace(/\/$/, "")}/p/${token}`;
     const title = `${plan.title} | PlanCloser`;
     const description = `Vote on ${plan.options.length} plan options with PlanCloser. Help the group choose what works.`;

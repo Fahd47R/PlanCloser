@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createPlanPreviewHandler } from "./plan-preview.js";
 
@@ -13,7 +13,29 @@ function mockResponse() {
   };
 }
 
-afterEach(() => vi.restoreAllMocks());
+const envKeys = [
+  "APP_URL",
+  "SUPABASE_URL",
+  "SUPABASE_PUBLISHABLE_KEY",
+  "VERCEL_ENV",
+  "VERCEL_URL",
+  "VITE_SUPABASE_URL",
+  "VITE_SUPABASE_PUBLISHABLE_KEY",
+  "VITE_SUPABASE_ANON_KEY",
+];
+let originalEnv;
+
+beforeEach(() => {
+  originalEnv = new Map(envKeys.map((key) => [key, process.env[key]]));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const [key, value] of originalEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 describe("plan preview server rendering", () => {
   it("renders title, brand, option count, and canonical guest URL without private fields", async () => {
@@ -59,6 +81,43 @@ describe("plan preview server rendering", () => {
     const response = mockResponse();
     await handler({ method: "GET", query: { token: "short" } }, response);
     expect(response.statusCode).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the deployment origin for preview metadata and never falls back to production", async () => {
+    process.env.VITE_SUPABASE_URL = "https://staging-project.example.test";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "staging-publishable-key";
+    process.env.VERCEL_ENV = "preview";
+    process.env.VERCEL_URL = "plancloser-preview.example.vercel.app";
+    process.env.APP_URL = "https://plancloser.vercel.app";
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      title: "Preview plan",
+      options: [{}],
+    })));
+    const shell = '<html><head><title>Old</title><meta property="og:url" content="Old"><link rel="canonical" href="Old"></head><body></body></html>';
+    const handler = createPlanPreviewHandler({ fetchImpl: fetchMock, readShell: async () => shell });
+    const response = mockResponse();
+
+    await handler({ method: "GET", query: { token: "b".repeat(48) } }, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain("https://plancloser-preview.example.vercel.app/p/" + "b".repeat(48));
+    expect(response.body).not.toContain("https://plancloser.vercel.app");
+  });
+
+  it("fails closed instead of using the production canonical URL when a preview origin is missing", async () => {
+    process.env.VITE_SUPABASE_URL = "https://staging-project.example.test";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "staging-publishable-key";
+    process.env.VERCEL_ENV = "preview";
+    delete process.env.VERCEL_URL;
+    process.env.APP_URL = "https://plancloser.vercel.app";
+    const fetchMock = vi.fn();
+    const handler = createPlanPreviewHandler({ fetchImpl: fetchMock, readShell: async () => "" });
+    const response = mockResponse();
+
+    await handler({ method: "GET", query: { token: "c".repeat(48) } }, response);
+
+    expect(response.statusCode).toBe(503);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
