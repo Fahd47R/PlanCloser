@@ -1,17 +1,13 @@
 # PlanCloser privacy boundary
 
-## Guests
+The public notice lives in src/trust-content.ts and is rendered at /privacy. /trust explains key boundaries; /terms explains service expectations. English and Arabic share section identifiers.
 
-Guests see the activity, options, deadline, their own response form, and the final aggregate decision. They do not see other guests’ budgets.
+Guests submit a name, explicit availability choices, a private maximum budget and an optional organizer-visible note. Organizers receive names, availability, notes and response counts. Neither organizers nor guests receive individual budgets or budget-derived fit counts. The final public result shows availability counts, not affordability counts. Invitation holders can view the plan details; invitations are access links.
 
-## Organizers
+Protected SQL reads budgets for decision inputs. Browser-facing RPCs and guest recovery omit budgets and credential hashes. Browser localStorage holds authentication and guest edit credentials; sessionStorage holds creation drafts. Clearing storage can remove access before email verification.
 
-Organizers see respondent names, option availability, response counts, and aggregate budget compatibility such as “6 of 8 fit.” They never receive an individual maximum budget, budget tier, or budget-to-person mapping.
+Public-page Vercel analytics uses a strict route allowlist and strips URL query strings and fragments. Plan, guest, account, create, login and unknown page events are dropped; custom events are dropped. These controls do not alter provider hosting/security logs. Do not log submitted budgets, edit credentials or authenticated tokens.
 
-## Decision engine
+Terminal plan cleanup runs after 30 days from finalization (or last update for cancelled plans). This does not promise simultaneous deletion of accounts, provider logs or backups. Operator requests, transfer arrangements and statutory obligations remain operational responsibilities; the UI does not claim certification or complete legal compliance.
 
-The server-side SQL finalizer reads raw private budgets only as decision inputs. It stores aggregate per-option counts and the selected option in `finalization_runs`. Public confirmation data contains the aggregate snapshot only.
-
-## Storage and access
-
-Budgets, edit-token hashes, and submission-key hashes are stored in Supabase Postgres. RLS and revoked direct table access force guests and hosts through narrow RPC DTOs. The browser publishable key is not a database-admin credential.
+Sources consulted 28 October 2026: SDAIA PDPL/Implementing Regulations and privacy-policy guidance at https://dgp.sdaia.gov.sa/wps/portal/pdp ; Vercel analytics redaction documentation at https://vercel.com/docs/analytics/redacting-sensitive-data .

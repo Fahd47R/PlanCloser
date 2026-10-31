@@ -1,7 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { buildIcs } from '../_shared/ics.ts';
+import { calendarAppOrigin } from '../_shared/calendar-origin.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
 
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -17,7 +18,8 @@ Deno.serve(async (request) => {
     if (error || !data?.winner) return new Response('Confirmed plan not found', { status: 404, headers: cors });
     const start = new Date(data.winner.starts_at);
     const end = new Date(start.getTime() + 90 * 60 * 1000);
-    const appUrl = Deno.env.get('APP_URL') ?? new URL(request.url).origin;
+    const appUrl = calendarAppOrigin(Deno.env.get('APP_URL'), request.headers.get('origin'), url);
+    if (!appUrl) return new Response('Calendar application URL is not configured.', { status: 503, headers: { ...cors, 'Cache-Control': 'no-store' } });
     const confirmationUrl = `${appUrl.replace(/\/$/, '')}/plan/${encodeURIComponent(token)}/confirmed`;
     const calendar = buildIcs({
       id: data.id,

@@ -8,10 +8,10 @@ export type DecisionAggregate = {
 
 export const HOME_EXAMPLE_RESPONSES = 4;
 export const HOME_EXAMPLE_ROWS = [
-  { option: "Friday · 6:30 PM", available: 3, budgetCompatible: 3, fit: 2, cost: 30, sortOrder: 0 },
-  { option: "Saturday · 7:30 PM", available: 3, budgetCompatible: 4, fit: 3, cost: 50, sortOrder: 1 },
-  { option: "Sunday · 1:00 PM", available: 2, budgetCompatible: 4, fit: 2, cost: 25, sortOrder: 2 },
-] satisfies Array<DecisionAggregate & { option: string }>;
+  { option: "Friday · 6:30 PM", optionAr: "الجمعة · ٦:٣٠ مساءً", available: 3, budgetCompatible: 3, fit: 2, cost: 30, sortOrder: 0 },
+  { option: "Saturday · 7:30 PM", optionAr: "السبت · ٧:٣٠ مساءً", available: 3, budgetCompatible: 4, fit: 3, cost: 50, sortOrder: 1 },
+  { option: "Sunday · 1:00 PM", optionAr: "الأحد · ١:٠٠ ظهراً", available: 2, budgetCompatible: 4, fit: 2, cost: 25, sortOrder: 2 },
+] satisfies Array<DecisionAggregate & { option: string; optionAr: string }>;
 
 export const DEMO_RESPONSES = 8;
 export const DEMO_AGGREGATES: DecisionAggregate[] = [

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Analytics } from "@vercel/analytics/react";
+import { TrustPages, PlanningTrustNote } from "./components/trust-pages";
+import { filterAnalyticsEvent } from "./privacy-analytics";
 import "@fontsource-variable/instrument-sans";
 import {
   ArrowRight,
@@ -37,6 +39,11 @@ import {
   HOME_EXAMPLE_ROWS,
 } from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
+import { HomeDecisionWidget } from "./components/home-decision-widget";
+import { PlaceDiscovery } from "./components/place-discovery";
+import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
+import { ensureVerifiedOrganizerSession, requestOrganizerEmailRecovery } from "./organizer-auth";
+import { buildPlanInviteMessage, buildPlanReminderMessage, whatsappShareUrl } from "./sharing";
 import { buildIcs } from "../supabase/functions/_shared/ics";
 import "./styles.css";
 import "./account.css";
@@ -118,9 +125,6 @@ const demoResult = {
   winner: [...demoResultRows].sort((a, b) => compareAggregates(a, b))[0],
   results: demoResultRows,
 };
-const demoWinnerIndex = options.findIndex(
-  (option) => option.id === demoResult.winner.option.id,
-);
 const homeExampleWinner = [...HOME_EXAMPLE_ROWS].sort(compareAggregates)[0];
 
 function go(path: string) {
@@ -152,6 +156,9 @@ async function shareText(value: string) {
       () => undefined,
     );
   } else await copyText(value);
+}
+function whatsappShare(value: string) {
+  window.open(whatsappShareUrl(value), "_blank", "noopener,noreferrer");
 }
 function safeCalendarFilename(title: string) {
   const slug = title
@@ -215,7 +222,7 @@ async function downloadRemoteIcs(publicToken: string, title: string) {
   }
 }
 async function guestResponse(
-  action: "submit" | "edit",
+  action: "submit" | "edit" | "load",
   payload: Record<string, unknown>,
 ) {
   const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -405,7 +412,7 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
   "PlanCloser removes the last mile of group coordination with a simple, private decision flow.": "يحل PlanCloser المرحلة الأخيرة من تنسيق المجموعة عبر مسار قرار بسيط وخاص.",
   "A focused tool for turning vague group messages into a clear, confirmed plan.": "أداة مركزة تحول رسائل المجموعة الغامضة إلى خطة واضحة ومؤكدة.",
   "Practical notes on group decisions, private budgets, and better coordination.": "ملاحظات عملية حول قرارات المجموعة والميزانيات الخاصة والتنسيق الأفضل.",
-  "Create a plan": "أنشئ خطة", "Add up to 3 options": "أضف حتى ٣ خيارات", "Share the guest link": "شارك رابط الضيوف",
+  "Create a plan": "أنشئ خطة", "Add up to 5 options": "أضف حتى ٥ خيارات", "Share the guest link": "شارك رابط الضيوف",
   "Guests vote without accounts": "يصوت الضيوف بدون حسابات", "Availability + private budget are evaluated": "يتم تقييم التوافر والميزانية الخاصة",
   "PlanCloser selects the strongest option": "يختار PlanCloser الخيار الأقوى", "Everyone gets the confirmed plan": "يحصل الجميع على الخطة المؤكدة",
   "Account-free guest voting": "تصويت الضيوف بلا حساب", "Private budget voting": "تصويت الميزانية الخاصة", "Automatic decision making": "اتخاذ القرار تلقائياً",
@@ -427,6 +434,12 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
   "Private budget voting lets each guest share a genuine comfort limit without exposing it to the host or other guests.": "يتيح تصويت الميزانية الخاصة لكل ضيف مشاركة حده المريح الحقيقي دون كشفه للمنظم أو الضيوف الآخرين.",
   "Guest budgets are stored as private decision inputs.": "تُخزن ميزانيات الضيوف كمدخلات قرار خاصة.", "PlanCloser privacy": "خصوصية PlanCloser", "PlanCloser terms": "شروط PlanCloser",
   "Log in to PlanCloser": "تسجيل الدخول إلى PlanCloser", "Use an email magic link. Guests never need an account.": "استخدم رابط دخول عبر البريد الإلكتروني. لا يحتاج الضيوف إلى حساب.",
+  "Save your plan for later": "احفظ خطتك لوقت لاحق", "Save with email": "احفظ بالبريد الإلكتروني", "Maybe later": "ربما لاحقاً",
+  "WhatsApp invite": "دعوة عبر واتساب", "Send reminder": "أرسل تذكيراً", "If needed": "إذا لزم الأمر", Yes: "نعم", No: "لا",
+  "Note for the organizer": "ملاحظة للمنظم", "Only the organizer can see this note.": "لا يستطيع رؤية هذه الملاحظة سوى المنظم.", "Your previous response was securely recognized on this device. You can update it while voting is open.": "تم التعرّف بأمان على ردك السابق في هذا الجهاز. يمكنك تحديثه ما دام التصويت مفتوحاً.",
+  "We couldn’t restore your saved response. Refresh this page before submitting changes.": "تعذر استعادة ردك المحفوظ. حدّث الصفحة قبل إرسال أي تغييرات.",
+  "Re-enter your private budget to update your response.": "أعد إدخال ميزانيتك الخاصة لتحديث ردك.",
+  "Add between two and five options.": "أضف خيارين إلى خمسة خيارات.", "Remove last option": "احذف الخيار الأخير",
   Email: "البريد الإلكتروني", "Send magic link": "أرسل رابط الدخول", "Check your email for the secure magic link.": "تحقق من بريدك للحصول على رابط الدخول الآمن.",
   "Check your inbox": "تحقق من صندوق الوارد", "Email sent": "تم إرسال البريد", "Use a different email": "استخدم بريداً آخر",
   "Your email is used only for organizer authentication.": "يُستخدم بريدك فقط لمصادقة المنظم.", "Close confirmation": "إغلاق التأكيد",
@@ -463,6 +476,7 @@ const ARABIC_TRANSLATIONS: Record<string, string> = {
   "Invalid response details.": "تفاصيل الرد غير صالحة.",
   "Response payload is too large.": "بيانات الرد كبيرة جداً.",
   "Unable to create plan.": "تعذر إنشاء الخطة.",
+  "We couldn’t start secure organizer access. No account is needed and no plan was published. Try again; if it keeps happening, anonymous sign-ins must be enabled for this environment.": "تعذر بدء الوصول الآمن للمنظم. لا تحتاج إلى حساب ولم تُنشر أي خطة. حاول مرة أخرى؛ إذا استمرت المشكلة، يجب تفعيل تسجيل الدخول المجهول لهذه البيئة.",
   "Add an activity name.": "أضف اسماً للنشاط.",
   "Keep the activity name under 200 characters.": "اجعل اسم النشاط أقل من ٢٠٠ حرف.",
   "Enter an expected group size between 2 and 500.": "أدخل حجماً متوقعاً للمجموعة بين ٢ و٥٠٠.",
@@ -663,13 +677,17 @@ function translateDocument(language: Language) {
     if (current !== translated) textNode.nodeValue = translated;
   });
   document.querySelectorAll<HTMLElement>("[aria-label]").forEach((element) => {
-    const original = element.dataset.pcAriaOriginal ?? element.getAttribute("aria-label") ?? "";
+    const current = element.getAttribute("aria-label") ?? "";
+    const cached = element.dataset.pcAriaOriginal;
+    const original = cached && (current === cached || current === ARABIC_TRANSLATIONS[cached]) ? cached : ENGLISH_TRANSLATIONS[current] ?? current;
     element.dataset.pcAriaOriginal = original;
     if (language === "ar" && ARABIC_TRANSLATIONS[original]) element.setAttribute("aria-label", ARABIC_TRANSLATIONS[original]);
     if (language === "en") element.setAttribute("aria-label", original);
   });
   document.querySelectorAll<HTMLElement>("[placeholder]").forEach((element) => {
-    const original = element.dataset.pcPlaceholderOriginal ?? element.getAttribute("placeholder") ?? "";
+    const current = element.getAttribute("placeholder") ?? "";
+    const cached = element.dataset.pcPlaceholderOriginal;
+    const original = cached && (current === cached || current === ARABIC_TRANSLATIONS[cached]) ? cached : ENGLISH_TRANSLATIONS[current] ?? current;
     element.dataset.pcPlaceholderOriginal = original;
     if (language === "ar" && ARABIC_TRANSLATIONS[original]) {
       element.setAttribute("placeholder", ARABIC_TRANSLATIONS[original]);
@@ -941,7 +959,7 @@ function Nav({ onCreate }: { onCreate: () => void }) {
         onClick={() => navTo("/")}
         aria-label={ar ? "الصفحة الرئيسية لـ PlanCloser" : "PlanCloser home"}
       >
-        <BrandMark /> PlanCloser
+        <BrandMark /> PlanCloser <span className="brand-version">2.0</span>
       </button>
       <div className="navlinks">
         <a
@@ -989,7 +1007,12 @@ function Nav({ onCreate }: { onCreate: () => void }) {
             <button className="text-btn" onClick={() => navTo("/app")}>
               Dashboard
             </button>
-            <div className="account-menu">
+            <div className="account-menu" onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setAccountOpen(false);
+                event.currentTarget.querySelector<HTMLButtonElement>("button")?.focus();
+              }
+            }}>
               <button
                 className="text-btn"
                 aria-expanded={accountOpen}
@@ -1033,6 +1056,7 @@ function Nav({ onCreate }: { onCreate: () => void }) {
       >
         {mobileOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
+      <div className="mobile-language-picker"><LanguageToggle /></div>
       {mobileOpen && (
         <div
           ref={mobilePanelRef}
@@ -1040,7 +1064,6 @@ function Nav({ onCreate }: { onCreate: () => void }) {
           className="mobile-nav-popover"
           aria-label={ar ? "قائمة التنقل الرئيسية" : "Primary navigation"}
         >
-          <LanguageToggle />
           <ThemeToggle />
           <a href="/how-it-works" onClick={() => setMobileOpen(false)}>
               {ar ? "كيف يعمل" : "How it works"}
@@ -1104,8 +1127,9 @@ function Landing({
   const ar = language === "ar";
   return (
     <>
+      <a className="skip-link" href="#main-content">{ar ? "انتقل إلى المحتوى" : "Skip to content"}</a>
       <Nav onCreate={onCreate} />
-      <main className="landing">
+      <main id="main-content" tabIndex={-1} className="landing">
         <section className="hero">
           <div className="hero-copy">
             <Pill>
@@ -1128,19 +1152,13 @@ function Landing({
                 {ar ? "جرّب العرض" : "Try the demo"} <ChevronRight size={16} />
               </button>
             </div>
-            <div className="proof-row">
-              <span>
-                <UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}
-              </span>
-              <span>
-                <ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}
-              </span>
-              <span>
-                <CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}
-              </span>
-            </div>
           </div>
-          <DecisionDemo />
+          <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
+          <div className="proof-row hero-proof-row">
+            <span><UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}</span>
+            <span><ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}</span>
+            <span><CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}</span>
+          </div>
         </section>
         <section className="quick-steps" aria-label="How PlanCloser works">
           <div>
@@ -1165,6 +1183,10 @@ function Landing({
             </span>
           </div>
         </section>
+        <section className="home-trust-panel" aria-labelledby="home-trust-title">
+          <div><span className="trust-eyebrow">{ar ? "وضوح من البداية" : "CLEAR FROM THE START"}</span><h2 id="home-trust-title">{ar ? "خطّط مع أصدقائك. واعرف ما تشاركه." : "Plan with friends. Know what you share."}</h2><p>{ar ? "يرى المنظم إجاباتك، وتبقى ميزانيتك مخفية عن المجموعة. كل من يملك الدعوة يستطيع رؤية تفاصيل الخطة." : "The organizer sees your answers; your budget stays hidden from the group. Anyone with the invitation can view the plan details."}</p><a href="/trust">{ar ? "تعرّف على طريقة عملها" : "See how it works"} <ArrowRight size={16} /></a></div>
+          <dl><div><dt><UsersThree size={18} />{ar ? "اسمك وإجاباتك وملاحظتك" : "Name, answers & note"}</dt><dd>{ar ? "للمنظّم" : "Visible to the organizer"}</dd></div><div><dt><ShieldCheck size={18} />{ar ? "ميزانيتك الخاصة" : "Your private budget"}</dt><dd>{ar ? "للحساب فقط، مخفية عن المجموعة" : "Used to decide, hidden from the group"}</dd></div><div><dt><CheckCircle size={18} />{ar ? "اختيار يدوي" : "A host’s manual choice"}</dt><dd>{ar ? "يظهر بوضوح كاختيار المنظم" : "Clearly labeled as an organizer choice"}</dd></div></dl>
+        </section>
         <UseCaseStrip />
         <DecisionStory />
         <DecisionWhyWins />
@@ -1175,89 +1197,6 @@ function Landing({
   );
 }
 
-const demoActivities = options.map((option, index) => ({
-  name: option.label,
-  meta: `${option.date} · ${option.time} · SAR ${option.cost}`,
-  image: [
-    "/assets/activity-italian-dinner.webp",
-    "/assets/activity-riverside-hike.webp",
-    "/assets/activity-glow-putt.webp",
-  ][index],
-  people: demoResult.results[index].available,
-  tone: ["coral", "blue", "teal"][index],
-}));
-function DecisionDemo() {
-  const { language } = useLanguage();
-  const ar = language === "ar";
-  const avatarFaces = [
-    { src: "/assets/avatar-maya.webp", alt: "Maya" },
-    { src: "/assets/avatar-jordan.webp", alt: "Jordan" },
-    { src: "/assets/avatar-sam.webp", alt: "Sam" },
-  ];
-  return (
-    <div
-      className="decision-demo"
-      aria-label="Three choices becoming one confirmed plan"
-    >
-      <div className="demo-labels">
-        <span>{ar ? "خياراتك" : "Your options"}</span>
-        <span>{ar ? "التوافق الخاص" : "Private fit"}</span>
-      </div>
-      {demoActivities.map((item, i) => (
-        <div
-          className={"activity-choice " + (i === demoWinnerIndex ? "winner" : "")}
-          key={item.name}
-        >
-          <img
-            src={item.image}
-            alt=""
-            width="640"
-            height="480"
-            decoding="async"
-          />
-          <span className="activity-copy">
-            <strong>{item.name}</strong>
-            <small>{item.meta}</small>
-          </span>
-          <span
-            className="mini-faces"
-            aria-label={`${item.people} friends available`}
-          >
-            {Array.from({ length: item.people }, (_, k) => {
-              const face = avatarFaces[k % avatarFaces.length];
-              return (
-                <img
-                  key={k}
-                  src={face.src}
-                  alt={k < 3 ? face.alt : ""}
-                  width="128"
-                  height="128"
-                  loading="lazy"
-                  decoding="async"
-                />
-              );
-            })}
-          </span>
-          <ShieldCheck className="budget-shield" size={22} />
-          {i === demoWinnerIndex && (
-            <CheckCircle className="winner-check" size={28} weight="fill" />
-          )}
-        </div>
-      ))}
-      <div className="confirmation-ticket">
-        <Ticket size={28} weight="duotone" />
-        <span>
-            <small>{ar ? "الخطة مؤكدة" : "PLAN CONFIRMED"}</small>
-          <strong>{demoResult.winner.option.label}</strong>
-          <em>
-            {demoResult.winner.option.date} · {demoResult.winner.option.time}
-          </em>
-        </span>
-        <CheckCircle size={28} weight="fill" />
-      </div>
-    </div>
-  );
-}
 function DecisionStory() {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -1332,6 +1271,7 @@ function DecisionWhyWins() {
     budget: row.budgetCompatible,
     winner: row.sortOrder === homeExampleWinner.sortOrder,
   }));
+  const formatCount = (value: number) => new Intl.NumberFormat(ar ? "ar" : "en").format(value);
   return (
     <section className="why-wins" aria-labelledby="why-wins-title">
       <div className="why-wins-heading">
@@ -1349,7 +1289,7 @@ function DecisionWhyWins() {
           <strong>{ar ? "عشاء الجمعة" : "Friday dinner"}</strong>
           <small>{ar ? "٣ خيارات · ٤ ردود" : `3 options · ${HOME_EXAMPLE_RESPONSES} responses`}</small>
         </div>
-        <div className="why-wins-table" role="table" aria-label="Example decision calculation">
+        <div className="why-wins-table" role="table" aria-label={ar ? "حساب توضيحي للقرار" : "Example decision calculation"}>
           <div className="why-wins-row why-wins-head" role="row">
             <span role="columnheader">{ar ? "الخيار" : "Option"}</span>
             <span role="columnheader">{ar ? "متاح" : "Available"}</span>
@@ -1358,10 +1298,10 @@ function DecisionWhyWins() {
           </div>
           {rows.map((row) => (
             <div className={`why-wins-row ${row.winner ? "is-winner" : ""}`} role="row" key={row.option}>
-              <span role="cell">{row.option}</span>
-              <span role="cell">{row.available}/4</span>
-              <span role="cell">{row.budget}/4</span>
-              <strong role="cell">{row.fit}/4</strong>
+              <span role="cell">{ar ? row.optionAr : row.option}</span>
+              <span role="cell" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
+              <span role="cell" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
+              <strong role="cell" data-label={ar ? "كلاهما" : "Both"}>{ar ? `${formatCount(row.fit)} من ٤` : `${row.fit}/4`}</strong>
             </div>
           ))}
         </div>
@@ -1383,15 +1323,17 @@ function DecisionWhyWins() {
   );
 }
 function UseCaseStrip() {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const useCases = [
-    { icon: <ForkKnife />, label: "Dinners" },
-    { icon: <Ticket />, label: "Bowling & activities" },
-    { icon: <UsersThree />, label: "Meetups" },
-    { icon: <CalendarCheck />, label: "Beach days" },
+    { icon: <ForkKnife />, label: ar ? "العشاء" : "Dinners" },
+    { icon: <Ticket />, label: ar ? "البولينغ والأنشطة" : "Bowling & activities" },
+    { icon: <UsersThree />, label: ar ? "اللقاءات" : "Meetups" },
+    { icon: <CalendarCheck />, label: ar ? "أيام الشاطئ" : "Beach days" },
   ];
   return (
-    <section className="use-case-strip" aria-label="PlanCloser use cases">
-      <p>Built for the plans that stall in group chat.</p>
+    <section className="use-case-strip" aria-label={ar ? "استخدامات PlanCloser" : "PlanCloser use cases"}>
+      <p>{ar ? "لخطط تتعطل عادةً في دردشة المجموعة." : "Built for the plans that stall in group chat."}</p>
       <div>
         {useCases.map((item) => (
           <span key={item.label}>
@@ -1403,50 +1345,52 @@ function UseCaseStrip() {
   );
 }
 function FeatureShowcase() {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const features = [
     {
       icon: <UsersThree />,
-      title: "Guests stay guests",
-      text: "One link. No account or app required.",
+      title: ar ? "الضيوف بلا حسابات" : "Guests stay guests",
+      text: ar ? "رابط واحد، دون حساب أو تطبيق." : "One link. No account or app required.",
       tone: "mint",
     },
     {
       icon: <ShieldCheck />,
-      title: "Private by design",
-      text: "Budgets stay hidden from hosts and guests.",
+      title: ar ? "الخصوصية أساس التصميم" : "Private by design",
+      text: ar ? "تبقى الميزانيات مخفية عن المنظم والضيوف." : "Budgets stay hidden from hosts and guests.",
       tone: "yellow",
     },
     {
       icon: <Timer />,
-      title: "Closes itself",
-      text: "A deadline turns opinions into a decision.",
+      title: ar ? "إغلاق تلقائي" : "Closes itself",
+      text: ar ? "يحوّل الموعد النهائي الآراء إلى قرار." : "A deadline turns opinions into a decision.",
       tone: "coral",
     },
     {
       icon: <LinkSimple />,
-      title: "Easy to share",
-      text: "Send a secure link anywhere your group chats.",
+      title: ar ? "مشاركة سهلة" : "Easy to share",
+      text: ar ? "أرسل رابطاً آمناً إلى دردشة مجموعتك." : "Send a secure link anywhere your group chats.",
       tone: "blue",
     },
     {
       icon: <CalendarCheck />,
-      title: "Calendar-ready",
-      text: "The confirmed plan exports in one tap.",
+      title: ar ? "جاهزة للتقويم" : "Calendar-ready",
+      text: ar ? "أضف الخطة المؤكدة إلى تقويمك بلمسة واحدة." : "The confirmed plan exports in one tap.",
       tone: "violet",
     },
     {
       icon: <CheckCircle />,
-      title: "Reason you can trust",
-      text: "See exactly why the winning option fit best.",
+      title: ar ? "نتيجة واضحة" : "Reason you can trust",
+      text: ar ? "اعرف لماذا كان الخيار الفائز هو الأنسب." : "See exactly why the winning option fit best.",
       tone: "rose",
     },
   ];
   return (
     <section className="feature-showcase">
       <div className="section-heading">
-        <Pill>Everything you need</Pill>
+        <Pill>{ar ? "كل ما تحتاجه" : "Everything you need"}</Pill>
         <h2>
-          Less coordination <em>More doing the thing</em>
+          {ar ? <>تنسيق أقل <em>ووقت أكثر للاستمتاع</em></> : <>Less coordination <em>More doing the thing</em></>}
         </h2>
       </div>
       <div className="feature-mosaic">
@@ -1592,7 +1536,7 @@ function Create({
               <>
                 <h3>When could you go?</h3>
                 <p className="muted">
-                  Add 2–3 options. Friends will choose what works for them.
+                  Add 2–5 options. Friends will choose what works for them.
                 </p>
                 {options.map((o, i) => (
                   <div className="option-line" key={o.id}>
@@ -1893,17 +1837,26 @@ type CreateOptionInput = {
   time: string;
   location: string;
   cost: string;
+  placeName?: string;
+  placeCategory?: string;
+  placeProvider?: string;
+  placeProviderId?: string;
+  placeLatitude?: number | null;
+  placeLongitude?: number | null;
+  placePriceLevel?: string;
 };
 type CreateDraft = {
+  step?: number;
   title: string;
   description: string;
   location: string;
+  discoveryCity: string;
   currency: string;
   expectedParticipants: string;
   closeAt: string;
   optionInputs: CreateOptionInput[];
 };
-const CREATE_DRAFT_KEY = "plancloser:create-draft:v1";
+const CREATE_DRAFT_KEY = "plancloser:create-draft:v2";
 function newOptionInput(index: number): CreateOptionInput {
   const date = new Date(Date.now() + (7 + index) * 86400000);
   date.setHours(index % 2 ? 19 : 18, 0, 0, 0);
@@ -1921,10 +1874,12 @@ function loadCreateDraft(): CreateDraft | null {
     const parsed = JSON.parse(value) as Partial<CreateDraft>;
     if (!Array.isArray(parsed.optionInputs)) return null;
     return {
+      step: Number.isInteger(parsed.step) && Number(parsed.step) >= 1 && Number(parsed.step) <= 4 ? parsed.step : 1,
       title: typeof parsed.title === "string" ? parsed.title : "",
       description:
         typeof parsed.description === "string" ? parsed.description : "",
       location: typeof parsed.location === "string" ? parsed.location : "",
+      discoveryCity: typeof parsed.discoveryCity === "string" ? parsed.discoveryCity : "Madinah",
       currency:
         typeof parsed.currency === "string" ? parsed.currency : "SAR",
       expectedParticipants:
@@ -1932,9 +1887,12 @@ function loadCreateDraft(): CreateDraft | null {
           ? parsed.expectedParticipants
           : "",
       closeAt: typeof parsed.closeAt === "string" ? parsed.closeAt : "",
-      optionInputs: parsed.optionInputs.slice(0, 3).map((item, index) => ({
+      optionInputs: parsed.optionInputs.slice(0, 5).map((item, index) => ({
         ...newOptionInput(index),
         ...(item && typeof item === "object" ? item : {}),
+        ...(item && typeof item === "object" && item.placeProvider === "google"
+          ? { placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
+          : {}),
       })),
     };
   } catch {
@@ -1946,15 +1904,18 @@ function RealCreate({
   onPublished,
 }: {
   onBack: () => void;
-  onPublished: (token: string) => void;
+  onPublished: (planId: string, token: string) => void;
 }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const initialDraft = useRef(loadCreateDraft()).current;
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(initialDraft?.step ?? 1);
   const [title, setTitle] = useState(initialDraft?.title ?? "");
   const [description, setDescription] = useState(
     initialDraft?.description ?? "",
   );
   const [location, setLocation] = useState(initialDraft?.location ?? "");
+  const [discoveryCity, setDiscoveryCity] = useState(initialDraft?.discoveryCity ?? "Madinah");
   const [currency, setCurrency] = useState(initialDraft?.currency ?? "SAR");
   const [expectedParticipants, setExpectedParticipants] = useState(
     initialDraft?.expectedParticipants ?? "",
@@ -1967,27 +1928,61 @@ function RealCreate({
   const [optionInputs, setOptionInputs] = useState<CreateOptionInput[]>(() =>
     initialDraft?.optionInputs?.length && initialDraft.optionInputs.length >= 2
       ? initialDraft.optionInputs
-      : [newOptionInput(0), newOptionInput(1)],
+      : [newOptionInput(0), newOptionInput(1), newOptionInput(2)],
   );
+  useEffect(() => {
+    const savedGooglePlaces = initialDraft?.optionInputs?.filter((item) => item.placeProvider === "google" && item.placeProviderId) ?? [];
+    if (!savedGooglePlaces.length) return;
+    let active = true;
+    void hydratePlaceOptions(savedGooglePlaces.map((item, index) => ({
+      id: `draft-${index}`,
+      place_provider: item.placeProvider,
+      place_provider_id: item.placeProviderId,
+      place_category: item.placeCategory,
+    })), (name, args) => requireSupabase().functions.invoke(name, args)).then((resolved) => {
+      if (!active) return;
+      setOptionInputs((current) => current.map((item) => {
+        if (item.placeProvider !== "google" || !item.placeProviderId) return item;
+        const resolvedPlace = resolved.find((place) => place.place_provider_id === item.placeProviderId);
+        return resolvedPlace ? {
+          ...item,
+          placeName: typeof resolvedPlace.place_name === "string" ? resolvedPlace.place_name : undefined,
+          placePriceLevel: typeof resolvedPlace.place_price_level === "string" ? resolvedPlace.place_price_level : undefined,
+        } : item;
+      }));
+    });
+    return () => { active = false; };
+  }, [initialDraft]);
   const [error, setError] = useState("");
+  const [invalidField, setInvalidField] = useState("");
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
+  function invalid(field: string, message: string): never { setInvalidField(field); throw new Error(message); }
+  function fieldProps(field: string) { return { id: field, "aria-invalid": invalidField === field || undefined, "aria-describedby": invalidField === field ? "create-error" : undefined }; }
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     sessionStorage.setItem(
       CREATE_DRAFT_KEY,
       JSON.stringify({
+        step,
         title,
         description,
         location,
+        discoveryCity,
         currency,
         expectedParticipants,
         closeAt,
-        optionInputs,
+        optionInputs: optionInputs.map((item) => item.placeProvider === "google"
+          ? { ...item, placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
+          : item),
       } satisfies CreateDraft),
     );
   }, [
+    step,
     title,
     description,
     location,
+    discoveryCity,
     currency,
     expectedParticipants,
     closeAt,
@@ -2006,32 +2001,68 @@ function RealCreate({
   }
   function validateDetails() {
     const expected = Number(expectedParticipants);
-    if (!title.trim()) throw new Error("Add an activity name.");
+    if (!title.trim()) invalid("activity-title", ar ? "أدخل اسم النشاط." : "Add an activity name.");
     if (title.trim().length > 200)
-      throw new Error("Keep the activity name under 200 characters.");
+      invalid("activity-title", ar ? "يجب ألا يتجاوز اسم النشاط ٢٠٠ حرف." : "Keep the activity name under 200 characters.");
     if (!Number.isInteger(expected) || expected < 2 || expected > 500)
-      throw new Error("Enter an expected group size between 2 and 500.");
+      invalid("guest-limit", ar ? "أدخل حداً للردود بين ٢ و٥٠٠." : "Enter an expected group size between 2 and 500.");
   }
   function parsedOptions() {
-    if (optionInputs.length < 2 || optionInputs.length > 3)
-      throw new Error("Add two or three options.");
-    return optionInputs.map((item) => {
+    if (optionInputs.length < 2 || optionInputs.length > 5)
+      throw new Error("Add between two and five options.");
+    return optionInputs.map((item, index) => {
       const startsAt = new Date(`${item.date}T${item.time}`);
       const cost = Number(item.cost);
-      if (
-        Number.isNaN(startsAt.getTime()) ||
-        startsAt <= new Date() ||
-        !Number.isFinite(cost) ||
-        cost < 0 ||
-        cost > 1_000_000
-      ) {
-        throw new Error("Check each future date, time, and cost.");
-      }
+      if (!item.date || Number.isNaN(startsAt.getTime()) || startsAt <= new Date()) invalid(`option-${index}-date`, ar ? `الخيار ${index + 1}: اختر تاريخاً ووقتاً في المستقبل.` : `Option ${index + 1}: choose a future date and time.`);
+      if (!item.time) invalid(`option-${index}-time`, ar ? `الخيار ${index + 1}: اختر وقتاً.` : `Option ${index + 1}: choose a time.`);
+      if (!item.cost.trim() || !Number.isFinite(cost) || cost < 0 || cost > 1000000) invalid(`option-${index}-cost`, ar ? `الخيار ${index + 1}: أدخل تكلفة تقديرية من ٠ إلى ١٬٠٠٠٬٠٠٠.` : `Option ${index + 1}: enter an estimated cost between 0 and 1,000,000.`);
+      const googlePlace = item.placeProvider === "google";
+      const storedProvider = item.placeProvider === "google" || item.placeProvider === "openstreetmap"
+        ? item.placeProvider
+        : null;
       return {
         starts_at: startsAt.toISOString(),
         location: item.location.trim() || location.trim() || null,
         estimated_cost_minor: Math.round(cost * 100),
+        place_name: googlePlace ? null : item.placeName?.trim() || null,
+        place_category: item.placeCategory || null,
+        place_provider: storedProvider,
+        place_provider_id: storedProvider ? item.placeProviderId || null : null,
+        place_latitude: googlePlace ? null : item.placeLatitude ?? null,
+        place_longitude: googlePlace ? null : item.placeLongitude ?? null,
+        place_price_level: googlePlace ? null : item.placePriceLevel || null,
       };
+    });
+  }
+  function addDiscoveredPlace(place: PlaceSuggestion) {
+    setOptionInputs((current) => {
+      let index = current.findIndex((item) => !item.placeName && !item.location);
+      if (index < 0 && current.length < 5) {
+        index = current.length;
+        return [...current, {
+          ...newOptionInput(index),
+          location: place.address,
+          placeName: place.name,
+          placeCategory: place.categoryId,
+          placeProvider: place.provider,
+          placeProviderId: place.id,
+          placeLatitude: place.latitude,
+          placeLongitude: place.longitude,
+          placePriceLevel: place.priceLevel,
+        }];
+      }
+      if (index < 0) return current;
+      return current.map((item, i) => i === index ? {
+        ...item,
+        location: item.location || place.address,
+        placeName: place.name,
+        placeCategory: place.categoryId,
+        placeProvider: place.provider,
+        placeProviderId: place.id,
+        placeLatitude: place.latitude,
+        placeLongitude: place.longitude,
+        placePriceLevel: place.priceLevel,
+      } : item);
     });
   }
   function validateDeadline(payload = parsedOptions()) {
@@ -2044,14 +2075,13 @@ function RealCreate({
       deadline <= new Date() ||
       deadline.getTime() >= earliestOption
     ) {
-      throw new Error(
-        "Choose a voting deadline after now and before the first option.",
-      );
+      invalid("voting-deadline", ar ? "اختر موعداً لإغلاق التصويت بعد الآن وقبل أول خيار." : "Choose a voting deadline after now and before the first option.");
     }
   }
   function advance(nextStep: number) {
     try {
       setError("");
+      setInvalidField("");
       if (step === 1) validateDetails();
       if (step === 2) parsedOptions();
       if (step === 3) validateDeadline();
@@ -2064,19 +2094,26 @@ function RealCreate({
     setBusy(true);
     setError("");
     try {
-      const client = requireSupabase();
-      const { data: userData } = await client.auth.getUser();
-      if (!userData.user) {
-        go("/login");
-        return;
-      }
       validateDetails();
       const deadline = new Date(closeAt);
       const payload = parsedOptions();
       validateDeadline(payload);
+      const client = requireSupabase();
+      try {
+        const session = await ensureVerifiedOrganizerSession(client.auth, true);
+        if (!session) throw new Error("Organizer session unavailable.");
+      } catch {
+        throw new Error("We couldn’t start secure organizer access. No account is needed and no plan was published. Try again; if it keeps happening, anonymous sign-ins must be enabled for this environment.");
+      }
+      let requestKey = sessionStorage.getItem("plancloser:create-request:v1") ?? "";
+      if (!requestKey) {
+        requestKey = secureToken();
+        sessionStorage.setItem("plancloser:create-request:v1", requestKey);
+      }
       const { data, error: rpcError } = await client.rpc(
-        "create_plan_with_options",
+        "create_plan_with_options_idempotent",
         {
+          p_request_key: requestKey,
           p_title: title.trim(),
           p_description: description.trim() || null,
           p_location: location.trim() || null,
@@ -2089,7 +2126,8 @@ function RealCreate({
       );
       if (rpcError) throw rpcError;
       sessionStorage.removeItem(CREATE_DRAFT_KEY);
-      onPublished(data.public_token);
+      sessionStorage.removeItem("plancloser:create-request:v1");
+      onPublished(data.id, data.public_token);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create plan.");
     } finally {
@@ -2102,10 +2140,11 @@ function RealCreate({
       <main className="workspace">
         <div className="page-head">
           <div>
-            <button className="back" onClick={onBack}>
-              ← Back
+            <button className="back" onClick={() => { setError(""); if (step > 1) setStep(step - 1); else onBack(); }}>
+              {ar ? (step > 1 ? "الخطوة السابقة" : "خروج وحفظ المسودة") : (step > 1 ? "← Previous step" : "Exit and save draft")}
             </button>
-            <h2>Create your plan</h2>
+            {step > 1 && <button className="text-btn" onClick={onBack}>{ar ? "خروج وحفظ المسودة" : "Exit and save draft"}</button>}
+            <h1>Create your plan</h1>
             <p>Get everyone aligned with a few simple options.</p>
           </div>
           <div className="stepper" aria-label="Plan creation progress">
@@ -2121,10 +2160,11 @@ function RealCreate({
             <Pill>Step {step} of 4</Pill>
             {step === 1 && (
               <>
-                <h3>What are you doing?</h3>
+                <h2>What are you doing?</h2>
                 <label>
                   Activity name
                     <input
+                      {...fieldProps("activity-title")}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       maxLength={200}
@@ -2149,6 +2189,21 @@ function RealCreate({
                       maxLength={240}
                   />
                 </label>
+                <details className="optional-discovery">
+                  <summary>{ar ? "استعرض أماكن اختيارية في المدينة المنورة" : "Browse optional Madinah places"}</summary>
+                <PlaceDiscovery
+                  language={ar ? "ar" : "en"}
+                  city={discoveryCity}
+                  onCityChange={(city) => {
+                    setDiscoveryCity(city);
+                    if (["Madinah", "Riyadh", "Jeddah"].includes(city)) setCurrency("SAR");
+                    else if (city === "Dubai") setCurrency("AED");
+                    else if (city === "London") setCurrency("GBP");
+                  }}
+                  availableSlots={optionInputs.filter((item) => !item.placeName && !item.location).length + (5 - optionInputs.length)}
+                  onAddPlace={addDiscoveredPlace}
+                />
+                </details>
                 <div className="field-row">
                   <label>
                     Currency
@@ -2157,6 +2212,7 @@ function RealCreate({
                       onChange={(e) => setCurrency(e.target.value)}
                     >
                       <option value="SAR">SAR — Saudi riyal</option>
+                      <option value="AED">AED — UAE dirham</option>
                       <option value="USD">USD — US dollar</option>
                       <option value="EUR">EUR — Euro</option>
                       <option value="GBP">GBP — British pound</option>
@@ -2168,6 +2224,7 @@ function RealCreate({
                       type="number"
                       min="2"
                       max="500"
+                      {...fieldProps("guest-limit")}
                       value={expectedParticipants}
                       onChange={(e) => setExpectedParticipants(e.target.value)}
                       placeholder="8"
@@ -2179,7 +2236,7 @@ function RealCreate({
                   </label>
                 </div>
                 {error && (
-                  <p role="alert" className="form-error">
+                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
                     {error}
                   </p>
                 )}
@@ -2193,20 +2250,22 @@ function RealCreate({
             )}
             {step === 2 && (
               <>
-                <h3>When could you go?</h3>
+                <h2>When could you go?</h2>
                 <p className="muted">
-                  Add 2–3 options. Friends will choose what works for them.
+                  Add 2–5 options. Friends will choose what works for them.
                 </p>
                 {optionInputs.map((item, i) => (
                   <div className="option-line option-line-rich" key={i}>
-                    <b>Option {i + 1}</b>
+                    <b>{item.placeName ? `${item.placeName}` : `Option ${i + 1}`}</b>
                     <input
+                      {...fieldProps(`option-${i}-date`)}
                       aria-label={`Option ${i + 1} date`}
                       type="date"
                       value={item.date}
                       onChange={(e) => updateOption(i, "date", e.target.value)}
                     />
                     <input
+                      {...fieldProps(`option-${i}-time`)}
                       aria-label={`Option ${i + 1} time`}
                       type="time"
                       value={item.time}
@@ -2221,20 +2280,36 @@ function RealCreate({
                         updateOption(i, "location", e.target.value)
                       }
                     />
+                    <div className="option-cost-editor">
+                    <label className="field-hint">Estimated cost per person (~{currency})
                     <input
+                      {...fieldProps(`option-${i}-cost`)}
                       aria-label={`Option ${i + 1} cost`}
                       type="number"
                       min="0"
                       max="1000000"
                       step="0.01"
-                      placeholder={`Cost in ${currency}`}
+                      placeholder="Custom amount"
+                      data-option-cost={i}
                       value={item.cost}
                       onChange={(e) => updateOption(i, "cost", e.target.value)}
                     />
+                    </label>
+                    <div className="price-quick-picks" role="group" aria-label={`Option ${i + 1} estimated price shortcuts`}>
+                      {[{ label: "Free", value: "0" }, { label: `~35 ${currency}`, value: "35" }, { label: `~65 ${currency}`, value: "65" }, { label: `~100+ ${currency}`, value: "100" }].map((tier) => (
+                        <button type="button" key={tier.value} className={item.cost === tier.value ? "chosen" : ""} aria-pressed={item.cost === tier.value} onClick={() => updateOption(i, "cost", tier.value)}>{tier.label}</button>
+                      ))}
+                      <button type="button" className={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100" ? "chosen" : ""} aria-pressed={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100"} onClick={() => {
+                        if (["0", "35", "65", "100"].includes(item.cost)) updateOption(i, "cost", "");
+                        window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-option-cost="${i}"]`)?.focus(), 0);
+                      }}>Custom amount</button>
+                    </div>
+                    <small className="field-hint">Prices are estimates, not quotes. {item.placePriceLevel && item.placePriceLevel !== "UNSPECIFIED" ? `Provider price level: ${item.placePriceLevel.toLowerCase().replace(/_/g, " ")}.` : ""}</small>
+                    </div>
                   </div>
                 ))}
                 <div className="option-actions">
-                  {optionInputs.length < 3 && (
+                  {optionInputs.length < 5 && (
                     <button
                       className="secondary"
                       onClick={() =>
@@ -2244,22 +2319,22 @@ function RealCreate({
                         ])
                       }
                     >
-                      Add third option
+                      Add option
                     </button>
                   )}
                   {optionInputs.length > 2 && (
                     <button
                       className="text-btn"
                       onClick={() =>
-                        setOptionInputs((current) => current.slice(0, 2))
+                        setOptionInputs((current) => current.slice(0, -1))
                       }
                     >
-                      Remove third option
+                      Remove last option
                     </button>
                   )}
                 </div>
                 {error && (
-                  <p role="alert" className="form-error">
+                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
                     {error}
                   </p>
                 )}
@@ -2273,7 +2348,7 @@ function RealCreate({
             )}
             {step === 3 && (
               <>
-                <h3>When should voting close?</h3>
+                <h2>When should voting close?</h2>
                 <p className="muted">
                   Choose a closing time so everyone knows when the decision will be made.
                 </p>
@@ -2283,6 +2358,7 @@ function RealCreate({
                     Voting deadline
                     <input
                       type="datetime-local"
+                      {...fieldProps("voting-deadline")}
                       value={closeAt}
                       onChange={(e) => setCloseAt(e.target.value)}
                     />
@@ -2293,7 +2369,7 @@ function RealCreate({
                   </p>
                 </div>
                 {error && (
-                  <p role="alert" className="form-error">
+                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
                     {error}
                   </p>
                 )}
@@ -2307,7 +2383,8 @@ function RealCreate({
             )}
             {step === 4 && (
               <>
-                <h3>Review and publish</h3>
+                <h2>Review and publish</h2>
+                <PlanningTrustNote ar={ar} />
                 <div className="review">
                   <Pill green>Ready to share</Pill>
                   <h4>{title || "Untitled plan"}</h4>
@@ -2318,9 +2395,20 @@ function RealCreate({
                   <p className="deadline">
                     Voting closes {new Date(closeAt).toLocaleString()}.
                   </p>
+                  <ol className="review-options">
+                    {optionInputs.map((option, index) => (
+                      <li key={index}>
+                        <strong>{option.placeName || (ar ? `الخيار ${index + 1}` : `Option ${index + 1}`)}</strong>
+                        <p>{option.date} · {option.time}</p>
+                        <p>{option.location || location || (ar ? "لم يحدد المكان" : "Location not specified")}</p>
+                        <p>{Number(option.cost) === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تقريباً" : "Estimated"} ${formatMoney(Number(option.cost), currency)}`}</p>
+                        <button className="text-btn" onClick={() => setStep(2)}>{ar ? "تعديل الخيار" : "Edit option"} {index + 1}</button>
+                      </li>
+                    ))}
+                  </ol>
                 </div>
                 {error && (
-                  <p role="alert" className="muted">
+                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
                     {error}
                   </p>
                 )}
@@ -2336,7 +2424,7 @@ function RealCreate({
             )}
           </div>
           <div className="panel share-panel">
-            <Pill green>Live preview</Pill>
+            <Pill>{ar ? "المشاركة بعد النشر" : "Sharing after publication"}</Pill>
             <h3>Share your plan</h3>
             <p className="muted">
               Guests can vote from this link without signing up.
@@ -2344,12 +2432,7 @@ function RealCreate({
             <div className="link-box">
               Your secure guest link appears after publishing <Copy size={15} />
             </div>
-            <div className="share-stats">
-              <b>
-                0/0 <span>responses</span>
-              </b>
-              <strong>Open</strong>
-            </div>
+            <p>{ar ? "خطتك مسودة حتى تضغط إنشاء الخطة." : "Your plan is a draft until you select Create plan & get link."}</p>
           </div>
         </div>
       </main>
@@ -2382,11 +2465,13 @@ function RealGuest({
         });
         if (rpcError) throw rpcError;
         if (!data) throw new Error("This invitation is unavailable.");
+        const options = await hydratePlaceOptions(data.options ?? [], (name, args) => client.functions.invoke(name, args));
+        const hydratedPlan = { ...data, options };
         if (active) {
-          setPlan(data);
+          setPlan(hydratedPlan);
           setSelected(
             Object.fromEntries(
-              (data.options ?? []).map((o: any) => [o.id, false]),
+              (hydratedPlan.options ?? []).map((o: any) => [o.id, false]),
             ),
           );
         }
@@ -2625,11 +2710,15 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
           client.rpc("get_public_plan", { p_public_token: publicToken }),
         ]);
         if (confirmed.error) throw confirmed.error;
-        if (active)
+        const options = await hydratePlaceOptions(publicPlan.data?.options ?? [], (name, args) => client.functions.invoke(name, args));
+        if (active) {
+          const winner = options.find((option: any) => option.id === confirmed.data?.winner?.id) ?? confirmed.data?.winner;
           setData({
             ...confirmed.data,
-            options: publicPlan.data?.options ?? [],
+            winner,
+            options,
           });
+        }
       } catch (e) {
         if (active)
           setError(
@@ -2679,6 +2768,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
       </>
     );
   const winner = data.winner;
+  const isOrganizerOverride = data.decision_source === "organizer_override";
   const winnerResult = data.finalization?.results?.find(
     (r: any) => r.option_id === winner.id,
   );
@@ -2689,88 +2779,73 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
   const hasBudgetAggregate =
     total >= 3 && Number.isFinite(winnerResult?.budget_compatible_count);
   const winningOption = {
-    label: data.title,
+    label: winner.place_name || data.title,
     date: formatDate(winner.starts_at),
     time: formatTime(winner.starts_at),
     location: winner.location || data.default_location || "",
     cost: winner.estimated_cost_minor / 100,
   };
-  const details = `${data.title} — ${winningOption.date} at ${winningOption.time}, ${winningOption.location}.`;
+  const details = [data.title, winner.place_name && winner.place_name !== data.title ? winner.place_name : null, `${winningOption.date} · ${winningOption.time}`, winningOption.location || null].filter(Boolean).join(" — ");
   return (
     <>
       <Nav onCreate={() => go("/create")} />
       <main className="confirmed">
         <div className="confirmed-left">
           <Pill green>
-            <Check size={12} /> Voting closed
+            <Check size={12} /> {isOrganizerOverride ? "Organizer override" : "Voting closed"}
           </Pill>
           <h1>
-            Decision made.
+            {isOrganizerOverride ? "Organizer choice." : "Decision made."}
             <br />
             <em>Plan confirmed.</em>
           </h1>
           <p>
-            Based on availability and budget fit, we picked the best option that
-            works for the most people.
+            {isOrganizerOverride
+              ? "The organizer selected this option manually. This is not a group-consensus result."
+              : "Based on availability and budget fit, PlanCloser selected the strongest eligible option. Individual budgets remain private."}
           </p>
-          <div className="metric-row">
-            <div>
-              <b>{total}</b>
-              <span>Total responses</span>
+          {isOrganizerOverride ? (
+            <div className="metric-row">
+              <div><b>{total}</b><span>Responses received</span></div>
             </div>
-            <div>
-              <b>
-                {total ? Math.round((availabilityCount / total) * 100) : 0}%
-              </b>
-              <span>Available to attend</span>
+          ) : (
+            <div className="metric-row">
+              <div><b>{total}</b><span>Total responses</span></div>
+              <div>
+                <b>{total ? Math.round((availabilityCount / total) * 100) : 0}%</b>
+                <span>Available to attend</span>
+              </div>
+              <div>
+                <b>{hasBudgetAggregate ? `${Math.round(((winnerResult?.budget_compatible_count ?? 0) / total) * 100)}%` : "Private"}</b>
+                <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
+              </div>
             </div>
-            <div>
-              <b>
-                {hasBudgetAggregate
-                  ? Math.round(
-                      ((winnerResult?.budget_compatible_count ?? 0) / total) *
-                        100,
-                    )
-                  : "Private"}
-                {hasBudgetAggregate ? "%" : ""}
-              </b>
-              <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
-            </div>
-          </div>
+          )}
           <div className="winner-note">
             <Check size={19} />
             <span>
-              <b>
-                {winningOption.date} · {winningOption.time} works for the most
-                people
-              </b>
-              <small>
-                {availabilityCount} of {total} respondents were available.
-                Budget-derived fit details remain private.
-              </small>
+              <b>{isOrganizerOverride ? "Organizer-selected option" : `${winningOption.date} · ${winningOption.time} was selected by the decision rules`}</b>
+              <small>{isOrganizerOverride ? "The group did not vote this option into a consensus result." : `${availabilityCount} of ${total} respondents were available. Budget-derived fit details remain private.`}</small>
             </span>
           </div>
         </div>
         <div className="confirmed-card">
-          <Pill green>Confirmed</Pill>
+          <Pill green>{isOrganizerOverride ? "Organizer override" : "Confirmed"}</Pill>
           <div className="confirmed-title">
             <div>
-              <h3>{data.title}</h3>
+              <h3>{winningOption.label}</h3>
               <span>
                 {winningOption.date} · {winningOption.time} ·{" "}
                 {formatMoney(winningOption.cost, data.currency)} · {total} responses
               </span>
             </div>
-            <div className="photo food" />
+            <div className="photo plan-neutral" />
           </div>
           <div className="why">
             <Sparkles size={17} />
             <span>
-              <b>Selected because it works for the most people</b>
-              <small>
-                PlanCloser applied the same deterministic availability-and-budget
-                rules while keeping individual budget signals private.
-              </small>
+              <b>{isOrganizerOverride ? "Manually selected by the organizer" : "Selected by PlanCloser’s decision rules"}</b>
+              <small>{isOrganizerOverride ? "This override is recorded in plan history and is not represented as group consensus." : "The deterministic availability-and-budget rules were applied while individual budget signals stayed private."}</small>
             </span>
           </div>
           <div className="card-actions">
@@ -2794,7 +2869,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
               const o = data.options.find((x: any) => x.id === r.option_id);
               return (
                 <div className="rejected" key={r.option_id}>
-                  <div className="photo food" />
+                  <div className="photo plan-neutral" />
                   <span>
                     <b>
                       {o
@@ -2802,13 +2877,13 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
                         : "Alternative option"}
                     </b>
                     <small>
-                      {Number.isFinite(r.fit_count)
+                      {isOrganizerOverride ? "Not selected by the organizer." : Number.isFinite(r.fit_count)
                         ? `${r.fit_count} people could attend within budget`
                         : `${r.availability_count ?? 0} people were available`}
                     </small>
                   </span>
                   <strong>
-                    {Number.isFinite(r.fit_count) && total
+                    {isOrganizerOverride ? "—" : Number.isFinite(r.fit_count) && total
                       ? `${Math.round((r.fit_count / total) * 100)}%`
                       : "Private"}
                   </strong>
@@ -2828,15 +2903,21 @@ function RealGuestFlow({
   publicToken: string;
   onConfirmed: (token: string) => void;
 }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [plan, setPlan] = useState<any>(null);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [selected, setSelected] = useState<Record<string, "yes" | "maybe" | "no">>({});
   const [name, setName] = useState("");
   const [budget, setBudget] = useState<number | null>(null);
+  const [note, setNote] = useState("");
   const [saved, setSaved] = useState(false);
   const [hasResponse, setHasResponse] = useState(false);
+  const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   useEffect(() => {
     let active = true;
     (async () => {
@@ -2847,17 +2928,39 @@ function RealGuestFlow({
         });
         if (rpcError) throw rpcError;
         if (!data) throw new Error("This invitation is unavailable.");
+        const options = await hydratePlaceOptions(data.options ?? [], (name, args) => client.functions.invoke(name, args));
+        const hydratedPlan = { ...data, options };
         if (active) {
-          setPlan(data);
-          setSelected(
-            Object.fromEntries(
-              (data.options ?? []).map((o: any) => [o.id, false]),
-            ),
-          );
-          setHasResponse(
-            sessionStorage.getItem(`plancloser:saved:${publicToken}`) === "1" ||
-              Boolean(sessionStorage.getItem(`plancloser:edit:${publicToken}`)),
-          );
+          setPlan(hydratedPlan);
+          const initial: Record<string, "yes" | "maybe" | "no"> = {};
+          setSelected(initial);
+          const editToken = localStorage.getItem(`plancloser:edit:${publicToken}`) ?? sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? "";
+          if (editToken) {
+            localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+            setHasResponse(true);
+            try {
+              const previous = await guestResponse("load", { p_public_token: publicToken, p_edit_token: editToken });
+              if (active && previous?.response) {
+                setName(previous.response.guest_name ?? "");
+                // Budget remains server-only; a returning guest re-enters it before updating.
+                setBudget(null);
+                setNote(previous.response.note ?? "");
+                setSelected({ ...initial, ...(previous.response.availability ?? {}) });
+                setHasResponse(true);
+                setRecoveryUnavailable(false);
+              }
+            } catch (restoreError) {
+              const invalidEditToken = restoreError instanceof Error && restoreError.message === "Invitation or edit link is invalid.";
+              if (invalidEditToken) {
+                localStorage.removeItem(`plancloser:edit:${publicToken}`);
+                sessionStorage.removeItem(`plancloser:edit:${publicToken}`);
+                setHasResponse(false);
+              } else {
+                setRecoveryUnavailable(true);
+                setError("We couldn’t restore your saved response. Refresh this page before submitting changes.");
+              }
+            }
+          }
         }
       } catch (e) {
         if (active)
@@ -2873,6 +2976,7 @@ function RealGuestFlow({
   const guestOptions =
     plan?.options?.map((o: any) => ({
       id: o.id,
+      name: o.place_name || "",
       date: formatDate(o.starts_at),
       time: formatTime(o.starts_at),
       location: o.location || plan.location || "",
@@ -2897,65 +3001,30 @@ function RealGuestFlow({
     setBusy(true);
     setError("");
     try {
-      const editToken = hasResponse
-        ? sessionStorage.getItem(`plancloser:edit:${publicToken}`) ?? secureToken()
-        : sessionStorage.getItem(`plancloser:pending-edit:${publicToken}`) ??
-          sessionStorage.getItem(`plancloser:edit:${publicToken}`) ??
-          secureToken();
+      if (!name.trim()) throw new Error(ar ? "أدخل اسمك." : "Enter your name.");
+      if (budget === null || !Number.isFinite(budget) || budget < 0 || budget > 1000000) throw new Error(ar ? "أدخل ميزانية من ٠ إلى ١٬٠٠٠٬٠٠٠." : "Enter a private budget between 0 and 1,000,000.");
+      if (guestOptions.some((option: { id: string }) => !selected[option.id])) throw new Error(ar ? "أجب عن كل خيار: نعم أو عند الحاجة أو لا." : "Answer every option: Yes, If needed, or No.");
+      const editToken = localStorage.getItem(`plancloser:edit:${publicToken}`) ?? secureToken();
+      const responsePayload = {
+        p_public_token: publicToken,
+        p_edit_token: editToken,
+        p_guest_name: name.trim().replace(/\s+/g, " "),
+        p_budget_max_minor: Math.round((budget ?? 0) * 100),
+        p_availability: selected,
+        p_guest_note: note.trim() || null,
+      };
+      // Persist this credential before the first request so a lost response can
+      // safely retry with the same idempotency key and edit identity.
+      localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
       if (hasResponse) {
-        try {
-          await guestResponse("edit", {
-            p_public_token: publicToken,
-            p_edit_token: editToken,
-            p_guest_name: name,
-            p_budget_max_minor: Math.round((budget ?? 0) * 100),
-            p_availability: selected,
-          });
-        } catch (editError) {
-          if (
-            !(editError instanceof Error) ||
-            editError.message !== "Invitation or edit link is invalid."
-          ) {
-            throw editError;
-          }
-          const submissionKey = sessionStorage.getItem(
-            `plancloser:submission:${publicToken}`,
-          );
-          if (!submissionKey) throw editError;
-          sessionStorage.setItem(
-            `plancloser:pending-edit:${publicToken}`,
-            editToken,
-          );
-          await guestResponse("submit", {
-            p_public_token: publicToken,
-            p_submission_key: submissionKey,
-            p_edit_token: editToken,
-            p_guest_name: name,
-            p_budget_max_minor: Math.round((budget ?? 0) * 100),
-            p_availability: selected,
-          });
-        }
+        await guestResponse("edit", responsePayload);
       } else {
-        const submissionKey =
-          sessionStorage.getItem(`plancloser:submission:${publicToken}`) ??
-          secureToken();
-        sessionStorage.setItem(
-          `plancloser:submission:${publicToken}`,
-          submissionKey,
-        );
-        sessionStorage.setItem(`plancloser:pending-edit:${publicToken}`, editToken);
-        await guestResponse("submit", {
-          p_public_token: publicToken,
-          p_submission_key: submissionKey,
-          p_edit_token: editToken,
-          p_guest_name: name,
-          p_budget_max_minor: Math.round((budget ?? 0) * 100),
-          p_availability: selected,
-        });
+        const submissionKey = localStorage.getItem(`plancloser:submission:${publicToken}`) ?? secureToken();
+        localStorage.setItem(`plancloser:submission:${publicToken}`, submissionKey);
+        await guestResponse("submit", { ...responsePayload, p_submission_key: submissionKey });
       }
-      sessionStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
-      sessionStorage.setItem(`plancloser:saved:${publicToken}`, "1");
-      sessionStorage.removeItem(`plancloser:pending-edit:${publicToken}`);
+      localStorage.setItem(`plancloser:edit:${publicToken}`, editToken);
+      localStorage.setItem(`plancloser:saved:${publicToken}`, "1");
       setHasResponse(true);
       setSaved(true);
     } catch (e) {
@@ -2971,7 +3040,7 @@ function RealGuestFlow({
       <main className="guest-shell">
         <div className="guest-card center">
           <Pill>Invitation unavailable</Pill>
-          <h2>We couldn’t open this plan.</h2>
+          <h1>{ar ? "تعذّر فتح هذه الخطة." : "We couldn’t open this plan."}</h1>
           <p className="muted">
             The link may be invalid, closed, or temporarily unavailable.
           </p>
@@ -2986,7 +3055,7 @@ function RealGuestFlow({
       <main className="guest-shell">
         <div className="guest-card center">
           <Pill>Loading plan</Pill>
-          <h2>Opening your invite…</h2>
+          <h1>{ar ? "جارٍ فتح الدعوة…" : "Opening your invite…"}</h1>
         </div>
       </main>
     );
@@ -2999,11 +3068,7 @@ function RealGuestFlow({
               ? "Voting closed"
               : "Voting unavailable"}
           </Pill>
-          <h2>
-            {plan.status === "CONFIRMED"
-              ? "This plan is confirmed."
-              : "Voting is closed."}
-          </h2>
+          <h1>{ar ? (plan.status === "CONFIRMED" ? "تم تأكيد هذه الخطة." : "أُغلق التصويت.") : (plan.status === "CONFIRMED" ? "This plan is confirmed." : "Voting is closed.")}</h1>
           <p className="muted">
             {plan.status === "CONFIRMED"
               ? "Voting closed and this plan was confirmed. Responses can no longer be changed."
@@ -3032,9 +3097,9 @@ function RealGuestFlow({
             <Check />
           </div>
           <Pill green>Response saved</Pill>
-          <h2>You’re all set.</h2>
+          <h1>{ar ? "تم حفظ ردك." : "You’re all set."}</h1>
           <p>
-            Your response is private. Return to this link to check the result when voting closes.
+            {ar ? "حُفظ ردك. يرى المنظّم إجاباتك وملاحظتك وتبقى ميزانيتك مخفية. عُد إلى الرابط بعد إغلاق التصويت للاطلاع على النتيجة." : "Your response is saved. The organizer can see your answers and note; your budget stays hidden. Return to this link to check the result when voting closes."}
           </p>
           <div className="response-success-actions">
             <button className="primary full" onClick={() => go("/")}>
@@ -3051,22 +3116,22 @@ function RealGuestFlow({
     <main className="guest-shell">
       <div className="guest-card">
         <Pill>Guest voting</Pill>
-        <h2>{plan.title}</h2>
+        <h1>{plan.title}</h1>
         <p className="muted">
           {plan.description ||
             "Help the host find a time that works for everyone."}
         </p>
-        {hasResponse && !saved && !name && (
+        {hasResponse && !saved && (
           <p className="edit-safety-note" role="status">
-            You already responded on this device. For privacy, saved answers are
-            not downloaded again. Re-enter every answer below to replace your
-            response.
+            Your previous response was securely recognized on this device. You can update it while voting is open.
           </p>
         )}
         <div className="guest-section">
           <label>
             Your name
             <input
+              aria-invalid={Boolean(error && !name.trim()) || undefined}
+              aria-describedby={error && !name.trim() ? "guest-error" : undefined}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Maya Chen"
@@ -3076,30 +3141,35 @@ function RealGuestFlow({
           </label>
         </div>
         <div className="guest-section">
-          <h4 id="availability-question">Which times work for you?</h4>
-          <div role="group" aria-labelledby="availability-question">
+          <h2 id="availability-question">{ar ? "ما الخيارات التي تناسبك؟" : "Which options work for you?"}</h2>
+          <p className="field-hint">{hasResponse ? (ar ? "إجاباتك المحفوظة محددة. يمكنك تغييرها قبل إغلاق التصويت." : "Your saved answers are selected. You can change them before voting closes.") : (ar ? "اختر إجابة لكل خيار. لا توجد إجابات محددة مسبقاً." : "Choose an answer for each option. Nothing is selected in advance.")}</p>
+          <div role="group" aria-labelledby="availability-question" aria-describedby={error ? "guest-error" : undefined} aria-invalid={Boolean(error && guestOptions.some((option: { id: string }) => !selected[option.id])) || undefined}>
           {guestOptions.map((o: any) => (
-            <button
-              className={"vote-option " + (selected[o.id] ? "selected" : "")}
-              key={o.id}
-              type="button"
-              aria-pressed={Boolean(selected[o.id])}
-              onClick={() => setSelected((s) => ({ ...s, [o.id]: !s[o.id] }))}
-            >
-              <span className="check-box">
-                {selected[o.id] && <Check size={14} />}
-              </span>
-              <span>
-                <b>{o.date}</b>
-                <small>{o.location}</small>
-              </span>
+            <div className="vote-option" key={o.id}>
+              <span><b>{o.name || o.date}</b><small>{o.name ? `${o.date} · ${o.time} · ` : ""}{o.location}</small></span>
               <strong>{o.time}</strong>
-            </button>
+              <small className="option-estimate">{o.cost === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تكلفة تقديرية للفرد" : "Estimated per person"}: ${formatMoney(o.cost, plan.currency)}`}</small>
+              <div className="availability-choice" role="group" aria-label={`Availability for ${o.date} ${o.time}`}>
+                {(["yes", "maybe", "no"] as const).map((choice) => (
+                  <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
+                    {ar ? (choice === "yes" ? "نعم" : choice === "maybe" ? "عند الحاجة" : "لا") : (choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No")}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
           </div>
         </div>
         <div className="guest-section">
-          <h4>What’s your budget per person?</h4>
+          <label>
+            Note for the organizer <small>Optional</small>
+            <span className="field-hint">Only the organizer can see this note.</span>
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="e.g. Arriving a little later" />
+          </label>
+        </div>
+        <div className="guest-section">
+          <h2>{ar ? "ما ميزانيتك للفرد؟" : "What’s your budget per person?"}</h2>
+          {hasResponse && budget === null && <p className="field-hint">Re-enter your private budget to update your response.</p>}
           <div
             className="budget-row"
             role="group"
@@ -3124,6 +3194,8 @@ function RealGuestFlow({
               min="0"
               max="1000000"
               step="0.01"
+              aria-invalid={Boolean(error && (budget === null || !Number.isFinite(budget) || budget < 0 || budget > 1000000)) || undefined}
+              aria-describedby={error ? "guest-error" : undefined}
               value={budget ?? ""}
               onChange={(event) =>
                 setBudget(
@@ -3138,8 +3210,9 @@ function RealGuestFlow({
             other guests can’t see it.
           </p>
         </div>
+        <PlanningTrustNote ar={ar} guest />
         {error && (
-          <p role="alert" className="muted">
+          <p id="guest-error" ref={errorRef} tabIndex={-1} role="alert" className="form-error">
             {error}
           </p>
         )}
@@ -3147,18 +3220,11 @@ function RealGuestFlow({
           className="primary full"
           disabled={
             busy ||
-            !name.trim() ||
-            budget === null ||
-            !Number.isFinite(budget) ||
-            budget < 0
+            recoveryUnavailable
           }
           onClick={save}
         >
-          {busy
-            ? "Saving…"
-            : hasResponse
-              ? "Replace saved response"
-              : "Submit response"}{" "}
+          {ar ? (busy ? "جارٍ الحفظ…" : hasResponse ? "تحديث الرد المحفوظ" : "إرسال الرد") : (busy ? "Saving…" : hasResponse ? "Replace saved response" : "Submit response")}{" "}
           {!busy && <ArrowRight size={16} />}
         </button>
         <p className="deadline">
@@ -3256,6 +3322,7 @@ function Footer() {
       </div>
       <div className="footer-column footer-trust">
         <strong>{ar ? "الثقة" : "Trust"}</strong>
+        <a href="/trust">{ar ? "مركز الثقة" : "Trust center"}</a>
         <a href="/privacy">{ar ? "الخصوصية" : "Privacy"}</a>
         <a href="/terms">{ar ? "الشروط" : "Terms"}</a>
         <span className="footer-privacy-note">
@@ -3297,222 +3364,177 @@ function PublicCta({
     </section>
   );
 }
+type InfoCopy = { en: string; ar: string };
+type GuideStep = { title: InfoCopy; summary: InfoCopy; detail: InfoCopy; boundary: InfoCopy };
+
+const GUIDE_STEPS: GuideStep[] = [
+  { title: { en: "Set the plan", ar: "أنشئ الخطة" }, summary: { en: "Give everyone the same starting point.", ar: "امنح الجميع نقطة بداية واضحة." }, detail: { en: "Name the outing, add the key details, and choose when voting closes. Guests see one clear invitation instead of a long chat history.", ar: "اكتب اسم المناسبة وأضف تفاصيلها وحدد موعد إغلاق التصويت. سيرى الضيوف دعوة واضحة بدلاً من الرجوع إلى محادثة طويلة." }, boundary: { en: "You can publish without creating an organizer account.", ar: "يمكنك النشر دون إنشاء حساب منظم." } },
+  { title: { en: "Build a shortlist", ar: "أضف الخيارات" }, summary: { en: "Compare a few realistic choices.", ar: "قارن بين خيارات واقعية قليلة." }, detail: { en: "Add two to five times or places. Keep each option specific enough that guests can tell whether it works for them.", ar: "أضف من خيارين إلى خمسة أوقات أو أماكن. اجعل كل خيار واضحاً بما يكفي ليقرر الضيوف إن كان مناسباً لهم." }, boundary: { en: "Prices are estimates, not a quote or a promise of affordability.", ar: "الأسعار تقديرية وليست عرضاً ملزماً أو ضماناً للقدرة على الدفع." } },
+  { title: { en: "Share one link", ar: "شارك رابطاً واحداً" }, summary: { en: "Bring the whole group into the same flow.", ar: "اجمع المجموعة في مسار واحد." }, detail: { en: "Send the guest link in WhatsApp or another chat. Reminders can use the real participation count, so you do not have to guess who has replied.", ar: "أرسل رابط الضيوف عبر واتساب أو أي دردشة. ويمكن أن يستند التذكير إلى عدد الردود الفعلي بدلاً من تخمين من أجاب." }, boundary: { en: "The guest link is separate from organizer controls.", ar: "رابط الضيوف منفصل عن صلاحيات المنظم." } },
+  { title: { en: "Guests respond", ar: "يرد الضيوف" }, summary: { en: "Collect clear answers without sign-up.", ar: "اجمع إجابات واضحة دون تسجيل." }, detail: { en: "Guests choose Yes, Maybe, or No for each option and can add a short note. They can return in the same browser to restore and edit their response while voting is open.", ar: "يختار الضيوف نعم أو ربما أو لا لكل خيار، ويمكنهم إضافة ملاحظة قصيرة. ويستطيعون العودة من المتصفح نفسه لاستعادة ردهم وتعديله أثناء فتح التصويت." }, boundary: { en: "Guests do not need an account to vote.", ar: "لا يحتاج الضيوف إلى حساب للتصويت." } },
+  { title: { en: "Check fit privately", ar: "احسب التوافق بخصوصية" }, summary: { en: "Availability and comfort both matter.", ar: "التوافر والراحة كلاهما مهم." }, detail: { en: "The decision checks responses against the option time and estimated cost. Individual budget amounts stay private, and a high score cannot turn a No into a Yes.", ar: "يفحص القرار الردود وفق وقت الخيار وتكلفته التقديرية. تبقى ميزانية كل شخص خاصة، ولا يمكن للنتيجة المرتفعة تحويل إجابة لا إلى نعم." }, boundary: { en: "A No remains unavailable for that option.", ar: "تعني إجابة لا عدم التوافر لذلك الخيار." } },
+  { title: { en: "See the recommendation", ar: "اطّلع على التوصية" }, summary: { en: "Follow a consistent, explainable rule.", ar: "اتبع قاعدة متسقة وواضحة." }, detail: { en: "Yes counts more strongly than If needed. No means unavailable. An answer only helps an option when the private budget covers its estimated cost. Consistent tie-breakers settle equal scores.", ar: "تسهم نعم أكثر من عند الحاجة. وتعني لا عدم التوافر. ولا يدعم الرد خياراً إلا إذا غطت الميزانية الخاصة تكلفته التقديرية. وتحسم قواعد ثابتة النتائج المتعادلة." }, boundary: { en: "A recommendation is not a claim of unanimous agreement.", ar: "التوصية لا تعني إجماع الجميع." } },
+  { title: { en: "Confirm and share", ar: "أكّد الخطة وشاركها" }, summary: { en: "Give everyone one answer to act on.", ar: "امنح الجميع إجابة واحدة قابلة للتنفيذ." }, detail: { en: "The organizer can close voting, reopen it for another day, or record a clearly labeled override. Guests can tell whether the result came from the rules or the host.", ar: "يمكن للمنظم إغلاق التصويت أو فتحه ليوم إضافي أو تسجيل اختيار يدوي بوسم واضح. ويعرف الضيوف إن كانت النتيجة من قواعد القرار أم من اختيار المنظم." }, boundary: { en: "An override is labeled separately from group consensus.", ar: "يُوسم اختيار المنظم منفصلاً عن توافق المجموعة." } },
+];
+
+function HowItWorksExplorer({ ar }: { ar: boolean }) {
+  const [active, setActive] = useState(0);
+  const step = GUIDE_STEPS[active]!;
+  const text = (copy: InfoCopy) => copy[ar ? "ar" : "en"];
+  return (
+    <section className="process-explorer" aria-labelledby="process-explorer-title">
+      <div className="explorer-heading"><div><Pill>{ar ? "استكشف المسار" : "Explore the flow"}</Pill><h2 id="process-explorer-title">{ar ? "من الرسالة الأولى إلى قرار واضح" : "From the first message to a clear decision"}</h2></div><span className="explorer-count" aria-live="polite">{ar ? "الخطوة " + (active + 1) + " من " + GUIDE_STEPS.length : "Step " + String(active + 1).padStart(2, "0") + " of " + GUIDE_STEPS.length}</span></div>
+      <div className="process-explorer-layout">
+        <div className="process-step-list" role="group" aria-label={ar ? "اختر خطوة" : "Choose a step"}>{GUIDE_STEPS.map((item, index) => <button type="button" key={item.title.en} aria-pressed={active === index} className={active === index ? "process-step-button is-active" : "process-step-button"} onClick={() => setActive(index)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{text(item.title)}</strong><small>{text(item.summary)}</small></button>)}</div>
+        <article className="process-step-detail" aria-live="polite" aria-atomic="true"><span className="process-detail-kicker">{ar ? "ما الذي يحدث؟" : "WHAT HAPPENS"}</span><h3>{text(step.title)}</h3><p>{text(step.detail)}</p><div className="process-private-note"><ShieldCheck size={19} aria-hidden="true" /><span><strong>{ar ? "حد واضح" : "A useful boundary"}</strong><small>{text(step.boundary)}</small></span></div><div className="process-progress" role="progressbar" aria-label={ar ? "تقدم الخطوات" : "Process progress"} aria-valuemin={1} aria-valuemax={GUIDE_STEPS.length} aria-valuenow={active + 1}><span style={{ width: ((active + 1) / GUIDE_STEPS.length * 100) + "%" }} /></div><div className="process-step-controls"><button type="button" className="secondary" onClick={() => setActive((current) => (current + GUIDE_STEPS.length - 1) % GUIDE_STEPS.length)}>{ar ? "السابق" : "Previous"}</button><button type="button" className="primary" onClick={() => setActive((current) => (current + 1) % GUIDE_STEPS.length)}>{ar ? "الخطوة التالية" : "Next step"}<ArrowRight size={16} aria-hidden="true" /></button></div></article>
+      </div>
+    </section>
+  );
+}
+
+type FeatureItem = { title: InfoCopy; summary: InfoCopy; detail: InfoCopy; note: InfoCopy };
+type FeatureGroup = { id: string; title: InfoCopy; subtitle: InfoCopy; items: FeatureItem[] };
+const FEATURE_GROUPS: FeatureGroup[] = [
+  { id: "guests", title: { en: "For guests", ar: "للضيوف" }, subtitle: { en: "A quick, low-friction response.", ar: "رد سريع وبخطوات بسيطة." }, items: [
+    { title: { en: "Vote without an account", ar: "صوّت دون حساب" }, summary: { en: "Open a link and answer.", ar: "افتح الرابط وأجب." }, detail: { en: "Guests can respond from a shared link without creating an account or installing an app. They choose Yes, Maybe, or No for each option.", ar: "يستطيع الضيوف الرد من رابط مشترك دون إنشاء حساب أو تثبيت تطبيق. ويختارون نعم أو ربما أو لا لكل خيار." }, note: { en: "The organizer owns the plan; guests receive voting access.", ar: "يملك المنظم الخطة؛ ويحصل الضيوف على صلاحية التصويت." } },
+    { title: { en: "Return and edit", ar: "عُد وعدّل ردك" }, summary: { en: "Update a response while voting is open.", ar: "حدّث ردك ما دام التصويت مفتوحاً." }, detail: { en: "A browser-associated recovery token helps a returning guest restore and edit a saved response before the plan closes.", ar: "يساعد رمز الاستعادة المرتبط بالمتصفح الضيف العائد على استرجاع رده وتعديله قبل إغلاق الخطة." }, note: { en: "Guest names are labels, not proof of identity.", ar: "أسماء الضيوف للتعريف فقط وليست إثباتاً للهوية." } },
+    { title: { en: "Respond on mobile", ar: "أجب من الهاتف" }, summary: { en: "A focused flow for small screens.", ar: "مسار واضح للشاشات الصغيرة." }, detail: { en: "Plan details, option choices, and private budget input stay together, so guests can answer without navigating a dashboard.", ar: "تجتمع تفاصيل الخطة والخيارات والميزانية الخاصة في صفحة واحدة، ليجيب الضيف دون التنقل في لوحة تحكم." }, note: { en: "No app download is needed.", ar: "لا حاجة إلى تنزيل تطبيق." } },
+  ] },
+  { id: "decisions", title: { en: "Fair decisions", ar: "قرارات أوضح" }, subtitle: { en: "Use the same rules for every option.", ar: "طبّق القواعد نفسها على كل خيار." }, items: [
+    { title: { en: "Three clear answers", ar: "ثلاث إجابات واضحة" }, summary: { en: "Yes, Maybe, or No.", ar: "نعم أو ربما أو لا." }, detail: { en: "Maybe stays distinct from a firm Yes. A No remains unavailable even when another option scores well.", ar: "تبقى ربما مختلفة عن نعم الواضحة. وتظل لا تعني عدم التوافر حتى لو حقق خيار آخر نتيجة مرتفعة." }, note: { en: "Yes counts more strongly than If needed; No means unavailable.", ar: "تسهم نعم أكثر من عند الحاجة؛ وتعني لا عدم التوافر." } },
+    { title: { en: "Private budgets", ar: "ميزانيات خاصة" }, summary: { en: "Share comfort, not a public number.", ar: "شارك حد الراحة دون إعلان الرقم." }, detail: { en: "Each guest enters a personal per-person limit. The application uses it to check affordability without showing the amount to the organizer or group.", ar: "يدخل كل ضيف حداً شخصياً للفرد. ويستخدمه التطبيق لفحص القدرة على الدفع دون عرض المبلغ على المنظم أو المجموعة." }, note: { en: "Prices are estimates and can change.", ar: "الأسعار تقديرية وقد تتغير." } },
+    { title: { en: "Explainable results", ar: "نتائج قابلة للتفسير" }, summary: { en: "Follow one deterministic order.", ar: "اتبع ترتيباً حتمياً واحداً." }, detail: { en: "Ties follow the eligible-Yes count, budget coverage, lower cost, and original option order. No eligible support means No Consensus.", ar: "يُكسر التعادل وفق عدد نعم المؤهلة ثم تغطية الميزانية والتكلفة الأقل وترتيب الخيار. وغياب الدعم المؤهل يعني عدم وجود توافق." }, note: { en: "An organizer override is labeled separately.", ar: "يُوسم اختيار المنظم منفصلاً." } },
+  ] },
+  { id: "organizers", title: { en: "For organizers", ar: "للمنظمين" }, subtitle: { en: "Keep the plan moving with clear controls.", ar: "حرّك الخطة بأدوات واضحة." }, items: [
+    { title: { en: "Two to five options", ar: "من خيارين إلى خمسة" }, summary: { en: "Keep the choice focused.", ar: "أبقِ الاختيار مركزاً." }, detail: { en: "Offer a small shortlist of times or places. Estimated cost and location details help guests compare before they respond.", ar: "اعرض قائمة قصيرة من الأوقات أو الأماكن. تساعد التكلفة التقديرية وتفاصيل الموقع الضيوف على المقارنة قبل الرد." }, note: { en: "Every guest compares the same options.", ar: "يقارن كل الضيوف الخيارات نفسها." } },
+    { title: { en: "Close, reopen, or override", ar: "أغلق أو أعد الفتح أو اختر يدوياً" }, summary: { en: "Choose the right next step.", ar: "اختر الخطوة المناسبة." }, detail: { en: "Organizers can close early, reopen voting for 24 hours, or force-confirm a valid option. Reopened and overridden decisions are recorded and labeled.", ar: "يمكن للمنظم الإغلاق مبكراً أو إعادة فتح التصويت لمدة ٢٤ ساعة أو تأكيد خيار صالح يدوياً. وتُسجل قرارات إعادة الفتح والاختيار اليدوي وتوسم بوضوح." }, note: { en: "Only the authenticated plan owner can use these controls.", ar: "لا يستخدم هذه الأدوات إلا مالك الخطة المصادق عليه." } },
+    { title: { en: "Share and save the result", ar: "شارك النتيجة واحفظها" }, summary: { en: "Move from decision to action.", ar: "انتقل من القرار إلى التنفيذ." }, detail: { en: "Share the guest link, send a participation-based reminder, view the final plan, and export it to a calendar.", ar: "شارك رابط الضيوف وأرسل تذكيراً يستند إلى المشاركة الفعلية واطّلع على الخطة النهائية وأضفها إلى التقويم." }, note: { en: "The public result does not expose individual budgets or private notes.", ar: "لا تكشف النتيجة العامة الميزانيات الفردية أو الملاحظات الخاصة." } },
+  ] },
+];
+
+function FeatureExplorer({ ar }: { ar: boolean }) {
+  const [groupIndex, setGroupIndex] = useState(0);
+  const [itemIndex, setItemIndex] = useState(0);
+  const group = FEATURE_GROUPS[groupIndex]!;
+  const item = group.items[itemIndex] ?? group.items[0]!;
+  const text = (copy: InfoCopy) => copy[ar ? "ar" : "en"];
+  return (
+    <section className="feature-explorer" aria-labelledby="feature-explorer-title">
+      <div className="explorer-heading"><div><Pill>{ar ? "استكشف الأدوات" : "Explore the toolkit"}</Pill><h2 id="feature-explorer-title">{ar ? "اختر ما تريد معرفته" : "See what each part does"}</h2></div><span className="explorer-count">{ar ? "٩ مزايا عملية" : "9 practical features"}</span></div>
+      <div className="feature-group-tabs" role="group" aria-label={ar ? "فئات المزايا" : "Feature categories"}>{FEATURE_GROUPS.map((entry, index) => <button type="button" key={entry.id} aria-pressed={groupIndex === index} className={groupIndex === index ? "is-active" : ""} onClick={() => { setGroupIndex(index); setItemIndex(0); }}><strong>{text(entry.title)}</strong><small>{text(entry.subtitle)}</small></button>)}</div>
+      <div className="feature-explorer-layout">
+        <div className="feature-picker" role="group" aria-label={text(group.title)}>{group.items.map((entry, index) => <button type="button" key={entry.title.en} aria-pressed={itemIndex === index} className={itemIndex === index ? "is-active" : ""} onClick={() => setItemIndex(index)}><span>{String(index + 1).padStart(2, "0")}</span><strong>{text(entry.title)}</strong><ChevronRight size={16} aria-hidden="true" /></button>)}</div>
+        <article className="feature-detail-panel" aria-live="polite" aria-atomic="true"><div className="feature-detail-visual" aria-hidden="true"><div className="feature-orbit feature-orbit-one" /><div className="feature-orbit feature-orbit-two" /><span><CheckCircle size={28} weight="duotone" /></span><i>{groupIndex + 1}.{itemIndex + 1}</i></div><div className="feature-detail-copy"><span className="process-detail-kicker">{text(group.title)}</span><h3>{text(item.title)}</h3><p>{text(item.detail)}</p><div className="feature-proof"><Check size={16} aria-hidden="true" /><span>{text(item.note)}</span></div></div></article>
+      </div>
+    </section>
+  );
+}
+
+const BLOG_POSTS = [
+  { path: "/blog/why-group-plans-fall-apart", type: "coordination", time: { en: "4 min read", ar: "٤ دقائق" }, title: { en: "Why group plans stall (and how to get unstuck)", ar: "لماذا تتعطل خطط المجموعة وكيف تتجاوز ذلك" }, summary: { en: "Replace a sprawling chat with a clear question, a short list, and a deadline people can answer.", ar: "استبدل المحادثة المتشعبة بسؤال واضح وقائمة قصيرة وموعد يستطيع الجميع الرد قبله." }, takeaway: { en: "Ask for Yes / Maybe / No on each option, not a general opinion about the whole plan.", ar: "اطلب نعم أو ربما أو لا لكل خيار، لا رأياً عاماً عن الخطة كلها." } },
+  { path: "/blog/how-plancloser-chooses", type: "decision", time: { en: "5 min read", ar: "٥ دقائق" }, title: { en: "How PlanCloser ranks options", ar: "كيف يرتب PlanCloser الخيارات" }, summary: { en: "How availability, private budgets, tie-breakers, and host choices shape the result.", ar: "كيف يشكل التوافر والميزانيات الخاصة وكسر التعادل واختيار المنظم النتيجة." }, takeaway: { en: "The same answers produce the same result; a No never silently becomes availability.", ar: "تنتج الإجابات نفسها النتيجة نفسها، ولا تتحول إجابة لا إلى توافر." } },
+  { path: "/blog/private-budget-voting", type: "decision", time: { en: "4 min read", ar: "٤ دقائق" }, title: { en: "Private budget voting without awkwardness", ar: "تصويت الميزانية الخاصة دون إحراج" }, summary: { en: "Ask about price comfort respectfully, use estimates carefully, and keep individual numbers out of the group chat.", ar: "اسأل عن التكلفة باحترام، وتعامل مع التقديرات بحذر، وأبقِ الأرقام الفردية خارج دردشة المجموعة." }, takeaway: { en: "Ask for a comfortable maximum; don’t ask anyone to explain their number.", ar: "اسأل عن الحد المريح، ولا تطلب من أحد تبرير رقمه." } },
+];
+
+function BlogIndex({ ar }: { ar: boolean }) {
+  const [filter, setFilter] = useState("all");
+  const posts = BLOG_POSTS.filter((post) => filter === "all" || post.type === filter);
+  const labels = ar ? { all: "كل المقالات", coordination: "تنسيق المجموعة", decision: "قرارات عادلة" } : { all: "All notes", coordination: "Group coordination", decision: "Fair decisions" };
+  return (
+    <section className="blog-library" aria-label={ar ? "مقالات PlanCloser" : "PlanCloser articles"}>
+      <div className="blog-library-toolbar"><div><span className="process-detail-kicker">{ar ? "ملاحظات قابلة للتطبيق" : "PRACTICAL NOTES"}</span><p>{ar ? "أدلة قصيرة تساعدك في قرار المجموعة القادم." : "Short guides you can use for your next group decision."}</p></div><div className="blog-filters" role="group" aria-label={ar ? "تصفية المقالات" : "Filter articles"}>{(["all", "coordination", "decision"] as const).map((key) => <button type="button" key={key} aria-pressed={filter === key} className={filter === key ? "is-active" : ""} onClick={() => setFilter(key)}>{labels[key]}</button>)}</div></div>
+      <div className="blog-card-grid" aria-live="polite">{posts.map((post, index) => <article className={index === 0 && filter === "all" ? "blog-card blog-card-featured" : "blog-card"} key={post.path}><div className="blog-card-topline"><span>{ar ? (post.type === "decision" ? "قرار" : "تنسيق") : (post.type === "decision" ? "Decision guide" : "Planning guide")}</span><small>{post.time[ar ? "ar" : "en"]}</small></div><h2>{post.title[ar ? "ar" : "en"]}</h2><p>{post.summary[ar ? "ar" : "en"]}</p><div className="blog-takeaway"><strong>{ar ? "فكرة للتجربة" : "Try this"}</strong><span>{post.takeaway[ar ? "ar" : "en"]}</span></div><a href={post.path} className="text-link">{ar ? "اقرأ الدليل" : "Read the guide"}<ArrowRight size={15} aria-hidden="true" /></a></article>)}</div>
+    </section>
+  );
+}
+
 function InfoPage({ kind }: { kind: "how" | "features" | "blog" }) {
   const { language } = useLanguage();
   const ar = language === "ar";
   const isHow = kind === "how";
   const isFeatures = kind === "features";
-  const title = isHow
-    ? "From “what works?” to “it’s confirmed”"
-    : isFeatures
-      ? "Everything groups need to decide"
-      : "Ideas for making group plans easier";
-  const intro = isHow
-    ? "PlanCloser removes the last mile of group coordination with a simple, private decision flow."
-    : isFeatures
-      ? "A focused tool for turning vague group messages into a clear, confirmed plan."
-      : "Practical notes on group decisions, private budgets, and better coordination.";
-  const items = isHow
-    ? [
-        "Create a plan",
-        "Add up to 3 options",
-        "Share the guest link",
-        "Guests vote without accounts",
-        "Availability + private budget are evaluated",
-        "PlanCloser selects the strongest option",
-        "Everyone gets the confirmed plan",
-      ]
-    : isFeatures
-      ? [
-          "Account-free guest voting",
-          "Private budget voting",
-          "Automatic decision making",
-          "Automatic voting deadlines",
-          "Shareable invite links",
-          "Responsive guest experience",
-          "Confirmed plan page",
-          "Calendar export",
-          "Host dashboard",
-          "Editable responses before closing",
-          "Transparent decision reasoning",
-        ]
-      : [
-          "Why group plans stall",
-          "How PlanCloser chooses the best option",
-          "How private budget voting works",
-        ];
-  const descriptions = isHow
-    ? [
-        "Name the plan, add the essentials, and set a clear voting deadline.",
-        "Offer a focused shortlist so the group can compare realistic choices.",
-        "Send one secure link in any chat—no separate invitations to manage.",
-        "Friends share availability and budget comfort without creating accounts.",
-        "Each response is checked for time and affordability while budgets stay private.",
-        "The decision engine ranks every option using transparent, consistent rules.",
-        "Everyone lands on the same confirmed choice, ready to save or share.",
-      ]
-    : isFeatures
-      ? [
-          "Guests open the shared link and vote immediately—no signup or app download.",
-          "Each person sets a comfort limit that stays hidden from the organizer and group.",
-          "PlanCloser closes the loop by selecting the option with the strongest overall fit.",
-          "Set a closing time so everyone knows when the decision will be made.",
-          "One secure invite works in WhatsApp, iMessage, email, or wherever your group talks.",
-          "A calm, mobile-first voting flow makes responding easy on any screen.",
-          "The winner, timing, location, and reasoning appear together in one clear summary.",
-          "Add the confirmed choice to your calendar without copying details by hand.",
-          "Organizers can review live participation, deadlines, and active plans at a glance.",
-          "Guests can revise their availability or budget until voting officially closes.",
-          "See the availability and affordability signals that made the winning option strongest.",
-        ]
-      : [
-          "Plans can stall between “what works?” and a clear answer. Here are a few coordination patterns that leave the organizer without a decision.",
-          "PlanCloser uses a transparent deterministic order: fit, availability, budget coverage, cost, then original order.",
-          "Private budgets let people answer honestly without turning money into a public negotiation.",
-        ];
+  const copy = ar
+    ? { title: isHow ? "من «ما المناسب؟» إلى «تم التأكيد»" : isFeatures ? "كل ما تحتاجه المجموعة لتقرر" : "أفكار عملية لخطط أسهل", intro: isHow ? "استكشف كل خطوة، واعرف ما يحدث وما يبقى خاصاً." : isFeatures ? "اختر جانباً من PlanCloser لتعرف كيف يساعد المجموعة على الانتقال من الاقتراح إلى خطة واضحة." : "أدلة عملية قابلة للتطبيق في تنسيق المجموعة واتخاذ القرار.", pill: isHow ? "كيف يعمل" : isFeatures ? "المزايا" : "المدونة" }
+    : { title: isHow ? "From “what works?” to “it’s confirmed”" : isFeatures ? "Everything your group needs to decide" : "Practical ideas for easier group plans", intro: isHow ? "Explore each step to see what happens and what stays private." : isFeatures ? "Choose a part of PlanCloser to see how it helps your group move from suggestions to a clear plan." : "Useful guides for group coordination, fair decisions, and private budgets.", pill: isHow ? "How it works" : isFeatures ? "Features" : "Blog" };
   return (
     <>
       <Nav onCreate={() => go("/create")} />
-      <main className="workspace info-page">
-        <Pill>{isHow ? "How it works" : isFeatures ? "Features" : "Blog"}</Pill>
-        <h1>{title}</h1>
-        <p className="lead">{intro}</p>
-        <div className="info-grid">
-          {items.map((x, i) => {
-            const content = (
-              <>
-                <b>{String(i + 1).padStart(2, "0")}</b>
-                <h3>{x}</h3>
-                <p>{descriptions[i]}</p>
-                {kind === "blog" && (
-                  <span className="text-link">
-                    Read article <ArrowRight size={14} />
-                  </span>
-                )}
-              </>
-            );
-            if (kind === "blog") {
-              const articlePaths = [
-                "/blog/why-group-plans-fall-apart",
-                "/blog/how-plancloser-chooses",
-                "/blog/private-budget-voting",
-              ];
-              return (
-                <a
-                  className="panel info-card info-card-link"
-                  href={articlePaths[i]}
-                  key={x}
-                >
-                  {content}
-                </a>
-              );
-            }
-            return (
-              <article className="panel info-card info-card-static" key={x}>
-                {content}
-              </article>
-            );
-          })}
-        </div>
-        {isHow && (
-          <section className="decision-rules" aria-labelledby="decision-rules-title">
-            <Pill>{ar ? "قواعد واضحة" : "Clear decision rules"}</Pill>
-            <h2 id="decision-rules-title">
-              {ar ? "كيف نختار الخطة؟" : "How the winner is chosen"}
-            </h2>
-            <p>
-              {ar
-                ? "نختار أولاً الخيار الذي يناسب أكبر عدد من الأشخاص المتاحين وضمن ميزانيتهم. وعند التعادل، نستخدم الترتيب التالي:"
-                : "First we choose the option that works for the most people who are available and within budget. Ties follow this order:"}
-            </p>
-            <ol>
-              <li>{ar ? "عدد أكبر من الأشخاص المتاحين" : "More people available"}</li>
-              <li>{ar ? "تغطية أكبر للميزانية" : "More people within budget"}</li>
-              <li>{ar ? "التكلفة التقديرية الأقل" : "Lower estimated cost"}</li>
-              <li>{ar ? "الترتيب الأصلي للخيار" : "Original option order"}</li>
-            </ol>
-            <p className="decision-rules-note">
-              {ar
-                ? "تبقى مبالغ الميزانية الفردية خاصة؛ وتُستخدم فقط في الحساب."
-                : "Individual budget amounts stay private and are used only in the calculation."}
-            </p>
-          </section>
-        )}
-        <PublicCta
-          ar={ar}
-          title={
-            ar
-              ? "حوّل النقاش إلى خطة مؤكدة"
-              : kind === "blog"
-                ? "See the decision rules in action"
-                : "See how a group reaches one clear choice"
-          }
-          description={
-            ar
-              ? "استكشف مثالاً مكتملاً، ثم ابدأ خطة عندما تكون مستعداً."
-              : "Explore a completed example, then start a plan when you’re ready."
-          }
-        />
-      </main>
-      <Footer />
+      <main className={"workspace info-page info-page-" + kind}>
+        <Pill>{copy.pill}</Pill><h1>{copy.title}</h1><p className="lead">{copy.intro}</p>
+        {isHow ? <HowItWorksExplorer ar={ar} /> : isFeatures ? <FeatureExplorer ar={ar} /> : <BlogIndex ar={ar} />}
+        {isHow && <details className="decision-rules"><summary>{ar ? "اعرض قواعد اختيار النتيجة" : "See the decision rules"}</summary><p>{ar ? "تسهم إجابات نعم وربما المؤهلة بوحدات ٥ و٣. ويكسر التعادل عدد إجابات نعم المؤهلة، ثم تغطية الميزانية، ثم التكلفة الأقل، ثم ترتيب الخيار الأصلي." : "Eligible Yes and Maybe responses contribute 5 and 3 integer units. Ties break by eligible Yes count, budget coverage, lower cost, then original option order."}</p><p className="decision-rules-note">{ar ? "تبقى مبالغ الميزانية الفردية خاصة، ويظهر اختيار المنظم بوسم مستقل." : "Individual budget amounts remain private, and a host override is labeled separately."}</p></details>}
+        <PublicCta ar={ar} title={ar ? "حوّل النقاش إلى خطة مؤكدة" : kind === "blog" ? "Put one idea into practice" : "Try the decision flow with your group"} description={ar ? "استكشف مثالاً مكتملاً، ثم ابدأ خطة عندما تكون مستعداً." : "Walk through a completed example, then start a plan when you’re ready."} />
+      </main><Footer />
     </>
   );
 }
+
+const ARTICLE_DETAILS: Record<string, { title: InfoCopy; intro: InfoCopy; sections: Array<{ heading: InfoCopy; body: InfoCopy }>; takeaways: InfoCopy[]; groupPrompt: InfoCopy }> = {
+  fall: {
+    title: { en: "Why group plans stall (and how to get unstuck)", ar: "لماذا تتعطل خطط المجموعة وكيف تتجاوز ذلك" },
+    intro: { en: "A plan can stall even when everyone wants to meet. The group is often answering different questions across several messages: which day, what kind of place, and what feels affordable?", ar: "قد تتعطل الخطة رغم رغبة الجميع في اللقاء. غالباً ما تجيب المجموعة عن أسئلة مختلفة في رسائل متفرقة: أي يوم؟ أي نوع من الأماكن؟ وما التكلفة المناسبة؟" },
+    sections: [
+      { heading: { en: "Ask one concrete question at a time", ar: "اسأل سؤالاً محدداً في كل مرة" }, body: { en: "Start with a decision the group can actually make. Offer a few specific times or places, then ask each person to mark Yes, Maybe, or No for each one. This separates “I like the idea” from “I can make that time.”", ar: "ابدأ بقرار يمكن للمجموعة اتخاذه فعلاً. اعرض أوقاتاً أو أماكن محددة، ثم اطلب من كل شخص اختيار نعم أو ربما أو لا لكل واحد. بهذا تفرّق بين الإعجاب بالفكرة والقدرة على الحضور في ذلك الوقت." } },
+      { heading: { en: "Keep the shortlist short", ar: "اجعل القائمة قصيرة" }, body: { en: "Two to five options are enough to compare without turning the plan into a research project. Give each option the details that affect the decision: date, time, location, and an estimated per-person cost when you have one.", ar: "يكفي خياران إلى خمسة للمقارنة دون تحويل الخطة إلى مشروع بحث. أضف لكل خيار التفاصيل المؤثرة: التاريخ والوقت والموقع والتكلفة التقديرية للفرد إن توفرت." } },
+      { heading: { en: "Set a deadline and close the loop", ar: "حدد موعداً وأنهِ التنسيق" }, body: { en: "A deadline gives everyone a fair window to respond and gives the organizer a clear next step. If the result has no consensus, say so plainly and offer a fresh shortlist. Don’t present a forced choice as agreement.", ar: "يمنح الموعد الجميع فرصة عادلة للرد ويوضح للمنظم خطوته التالية. إذا لم يتحقق توافق، اذكر ذلك بوضوح واعرض قائمة جديدة. لا تقدّم اختياراً إجبارياً على أنه اتفاق." } },
+    ],
+    takeaways: [{ en: "Choose a reply deadline before you send the invite.", ar: "حدد موعد الرد قبل إرسال الدعوة." }, { en: "Use a small, specific shortlist instead of open-ended suggestions.", ar: "استخدم قائمة قصيرة ومحددة بدلاً من الاقتراحات المفتوحة." }, { en: "Treat Maybe as useful information, not a final Yes.", ar: "اعتبر ربما معلومة مفيدة وليست موافقة نهائية." }],
+    groupPrompt: { en: "I’m trying to lock in our plan. Please mark Yes, Maybe, or No for each option by Thursday at 6 PM. If none works, say so and I’ll suggest another shortlist.", ar: "أحاول تثبيت خطتنا. اختاروا نعم أو ربما أو لا لكل خيار قبل الخميس الساعة ٦ مساءً. إذا لم يناسبكم أي خيار فأخبروني لأقترح قائمة أخرى." },
+  },
+  chooses: {
+    title: { en: "How PlanCloser ranks options", ar: "كيف يرتب PlanCloser الخيارات" },
+    intro: { en: "PlanCloser applies a consistent, deterministic rule to the responses. It does not use an AI guess or a hidden preference model; the same plan data produces the same ordering.", ar: "يطبق PlanCloser قاعدة متسقة وحتمية على الردود. لا يعتمد على تخمين ذكاء اصطناعي أو تفضيلات مخفية؛ بيانات الخطة نفسها تنتج الترتيب نفسه." },
+    sections: [
+      { heading: { en: "Eligibility comes first", ar: "الأهلية أولاً" }, body: { en: "A No is unavailable for that option. A Yes or Maybe only contributes when the guest’s private budget covers the estimated cost. This keeps affordability and explicit availability in the calculation.", ar: "تعني لا أن الخيار غير متاح لذلك الضيف. ولا تسهم نعم أو ربما إلا إذا غطت ميزانية الضيف الخاصة التكلفة التقديرية. وهكذا يدخل التوافر والقدرة على الدفع في الحساب." } },
+      { heading: { en: "How answers count", ar: "كيف تُحتسب الإجابات" }, body: { en: "Yes counts more strongly than If needed. No means unavailable. Only answers whose private budget covers the option’s estimated cost contribute to its score. Equal scores are settled by the same tie-breakers every time.", ar: "تسهم نعم أكثر من عند الحاجة، وتعني لا عدم التوافر. لا يدعم الرد خياراً إلا إذا غطت الميزانية الخاصة تكلفته التقديرية. وتحسم قواعد ثابتة النتائج المتعادلة في كل مرة." } },
+      { heading: { en: "Ties and human control", ar: "التعادل ودور المنظم" }, body: { en: "Ties follow the eligible-Yes count, budget coverage, lower estimated cost, then original option order. If no option has eligible support, the result is No Consensus. An organizer can override, but that outcome is labeled as a host decision.", ar: "يُكسر التعادل وفق عدد إجابات نعم المؤهلة ثم تغطية الميزانية فالتكلفة التقديرية الأقل ثم ترتيب الخيار الأصلي. وإذا لم يحصل أي خيار على دعم مؤهل فالنتيجة هي لا يوجد توافق. ويمكن للمنظم الاختيار يدوياً، لكن النتيجة توسم كقرار منه." } },
+    ],
+    takeaways: [{ en: "No votes are never counted as available.", ar: "لا تُحسب إجابة لا كتوافر أبداً." }, { en: "The tie-break order is stable and documented.", ar: "ترتيب كسر التعادل ثابت وموضح." }, { en: "A host override is different from a group recommendation.", ar: "اختيار المنظم يختلف عن توصية المجموعة." }],
+    groupPrompt: { en: "Please answer based on whether you can attend and whether the estimated price feels comfortable. You can choose Maybe if you are unsure; you don’t need to justify your budget.", ar: "أجيبوا بناءً على قدرتكم على الحضور وارتياحكم للتكلفة التقديرية. يمكنكم اختيار ربما عند التردد، ولا حاجة لتبرير الميزانية." },
+  },
+  budget: {
+    title: { en: "Private budget voting without awkwardness", ar: "تصويت الميزانية الخاصة دون إحراج" },
+    intro: { en: "Money can be personal, and public budget questions can make people hold back. A private limit lets each guest share what is comfortable without turning the number into a group debate.", ar: "قد تكون الأمور المالية شخصية، وقد تجعل أسئلة الميزانية العلنية البعض يتردد. يتيح الحد الخاص لكل ضيف مشاركة ما يناسبه دون تحويل الرقم إلى نقاش جماعي." },
+    sections: [
+      { heading: { en: "Ask for a comfortable maximum", ar: "اسأل عن الحد المريح" }, body: { en: "The useful number is the most a person is comfortable spending per person for this plan, not what they think everyone else will accept. Make it optional when the plan does not need cost filtering.", ar: "الرقم المفيد هو الحد الأقصى الذي يرتاح الشخص لدفعه للفرد في هذه الخطة، لا ما يظن أن الآخرين سيقبلونه. واجعل السؤال اختيارياً عندما لا تحتاج الخطة إلى تصفية التكلفة." } },
+      { heading: { en: "Use estimates honestly", ar: "استخدم التقديرات بوضوح" }, body: { en: "Label venue prices as estimates, and avoid suggesting that a menu range guarantees the final bill. Include likely extras only when you have a trustworthy basis, and let the organizer edit the estimate.", ar: "صف أسعار الأماكن بأنها تقديرية، ولا توحِ بأن نطاق أسعار القائمة يضمن الفاتورة النهائية. أضف التكاليف المحتملة حين تتوفر معلومات موثوقة، ودع المنظم يعدل التقدير." } },
+      { heading: { en: "Show the decision, not personal numbers", ar: "أظهر القرار لا الأرقام الشخصية" }, body: { en: "Guests should not have to explain their limit to the group. Results can explain that affordability was considered while keeping individual amounts private; small-group summaries need extra care because repeated totals can reveal who answered what.", ar: "لا ينبغي أن يضطر الضيف إلى شرح حده للمجموعة. يمكن للنتيجة توضيح أن القدرة على الدفع أُخذت في الحسبان مع إبقاء المبلغ الفردي خاصاً؛ وتتطلب ملخصات المجموعات الصغيرة عناية إضافية لأن تكرار الإجماليات قد يكشف ردود الأفراد." } },
+    ],
+    takeaways: [{ en: "Ask privately and only collect the number the decision needs.", ar: "اسأل بخصوصية واجمع فقط الرقم الذي يحتاجه القرار." }, { en: "Mark prices as estimates and keep them editable.", ar: "صف الأسعار بالتقديرية واتركها قابلة للتعديل." }, { en: "Never ask guests to defend a personal spending limit.", ar: "لا تطلب من الضيوف تبرير حد إنفاقهم الشخصي." }],
+    groupPrompt: { en: "Please enter the maximum per-person cost you’d feel comfortable with for this plan. Your number is private, and you don’t need to explain it to the group.", ar: "أدخل الحد الأقصى للتكلفة للفرد الذي ترتاح له في هذه الخطة. رقمك خاص ولا تحتاج إلى شرحه للمجموعة." },
+  },
+};
+
 function Article({ slug }: { slug: string }) {
-  const content = slug.includes("fall")
-    ? [
-        "Why group plans stall",
-        "A group plan can stall even when everyone cares. Often, each person is answering a slightly different question in a different message.",
-        "The host becomes the translator, collecting vague preferences and trying to reconcile time, cost, and social pressure. A better flow asks the same concrete questions of everyone, privately, before the host has to decide.",
-        "PlanCloser narrows the conversation to a few options, makes budget compatibility safe to answer, and closes with a decision the group can act on.",
-        "The important shift is from collecting opinions to collecting decisions. “Maybe” is comfortable in a chat, but it leaves the organizer with the same problem they started with: choosing for everyone.",
-        "A short list, a deadline, and one explainable result give the group a clear way forward without turning a simple dinner into a project.",
-      ]
-    : slug.includes("chooses")
-      ? [
-          "How PlanCloser chooses the best option",
-          "PlanCloser does not guess and it does not use opaque weighting. For every candidate option it counts who is available, who can afford it, and who satisfies both conditions.",
-          "The winner is the option with the highest fit count. Ties are resolved by availability, budget coverage, lower cost, and then original option order. That makes the result predictable and auditable.",
-          "For example, an option that works for three people within budget beats one that works for two, even if the second option is cheaper. If two options fit the same number of people, the tie-breakers make the choice consistent rather than subjective.",
-          "The final page shows the same summary the engine used: how many people fit, how many were available, and why the other options came second.",
-        ]
-      : [
-          "How private budget voting works",
-          "Budget conversations can make people answer strategically or stay silent. Private budget voting lets each guest share a genuine comfort limit without exposing it to the host or other guests.",
-          "The decision engine sees the budget server-side and returns only aggregate compatibility counts. The organizer can understand the result without learning who entered which amount.",
-          "Guests are not asked to choose a public budget tier or justify their number. They simply enter the most they would be comfortable spending per person, while the rest of the group sees only the result of the calculation.",
-          "That keeps affordability part of the decision without making money the topic of the conversation.",
-        ];
   const { language } = useLanguage();
   const ar = language === "ar";
-  const wordCount = content.slice(1).join(" ").trim().split(/\s+/).filter(Boolean).length;
-  const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
+  const key = slug.includes("fall") ? "fall" : slug.includes("chooses") ? "chooses" : "budget";
+  const article = ARTICLE_DETAILS[key]!;
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const display = (copy: InfoCopy) => copy[ar ? "ar" : "en"];
+  const wordCount = [display(article.intro), ...article.sections.map((section) => display(section.body)), ...article.takeaways.map(display)].join(" ").split(/\s+/).filter(Boolean).length;
+  const readingMinutes = Math.max(2, Math.ceil(wordCount / 180));
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(display(article.groupPrompt));
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  }
   return (
     <>
       <Nav onCreate={() => go("/create")} />
-      <main className="workspace article">
-        <Pill>PlanCloser notes</Pill>
-        <h1>{content[0]}</h1>
-        <div className="article-meta">
-          <span>{ar ? "بقلم فريق PlanCloser" : "By the PlanCloser team"}</span>
-          <span aria-hidden="true">·</span>
-          <span>{ar ? `${readingMinutes} دقيقة للقراءة` : `About ${readingMinutes} min read`}</span>
-        </div>
-        {content.slice(1).map((p) => (
-          <p key={p}>{p}</p>
-        ))}
-        <PublicCta
-          ar={ar}
-          title={ar ? "شاهد القرار العملي" : "See a finished decision"}
-          description={
-            ar
-              ? "جرّب مثالاً مكتملاً لتعرف كيف تتحول الردود إلى خطة واضحة."
-              : "Walk through a completed example to see how responses become one clear plan."
-          }
-        />
-        <button className="secondary" onClick={() => go("/blog")}>
-          ← Back to blog
-        </button>
+      <main className="workspace article article-expanded">
+        <Pill>{ar ? "ملاحظات PlanCloser" : "PlanCloser field guide"}</Pill>
+        <h1>{display(article.title)}</h1>
+        <div className="article-meta"><span>{ar ? "بقلم فريق PlanCloser" : "By the PlanCloser team"}</span><span aria-hidden="true">·</span><span>{ar ? String(readingMinutes) + " دقائق للقراءة" : String(readingMinutes) + " min read"}</span></div>
+        <p className="article-intro">{display(article.intro)}</p>
+        <div className="article-section-list">{article.sections.map((section, index) => <section className="article-section" key={section.heading.en}><span>{String(index + 1).padStart(2, "0")}</span><div><h2>{display(section.heading)}</h2><p>{display(section.body)}</p></div></section>)}</div>
+        <section className="article-takeaways"><h2>{ar ? "جرّب هذه الخطوات" : "Put it into practice"}</h2><ol>{article.takeaways.map((item) => <li key={item.en}>{display(item)}</li>)}</ol></section>
+        <section className="article-prompt"><span className="process-detail-kicker">{ar ? "رسالة يمكنك استخدامها" : "A message you can adapt"}</span><p>{display(article.groupPrompt)}</p><button type="button" className="secondary" onClick={copyPrompt}>{copyState === "copied" ? (ar ? "تم النسخ" : "Copied") : (ar ? "انسخ الرسالة" : "Copy message")}<Copy size={15} aria-hidden="true" /></button><span className="sr-only" role="status">{copyState === "failed" ? (ar ? "تعذر النسخ. يمكنك تحديد الرسالة ونسخها." : "Couldn’t copy. Select the message to copy it manually.") : ""}</span></section>
+        <PublicCta ar={ar} title={ar ? "شاهد القرار العملي" : "See a finished decision"} description={ar ? "جرّب مثالاً مكتملاً لتعرف كيف تتحول الردود إلى خطة واضحة." : "Walk through a completed example to see how responses become one clear plan."} />
+        <button className="secondary article-back" onClick={() => go("/blog")}>{ar ? "← العودة إلى المدونة" : "← Back to all guides"}</button>
       </main>
       <Footer />
     </>
@@ -3668,178 +3690,11 @@ function RealLogin() {
     </>
   );
 }
-function Legal({ terms }: { terms: boolean }) {
+function Legal({ terms, trust = false }: { terms: boolean; trust?: boolean }) {
   const { language } = useLanguage();
-  const ar = language === "ar";
-  const privacySections = [
-    {
-      enTitle: "Service operator",
-      arTitle: "مشغّل الخدمة",
-      enBody:
-        "PlanCloser is operated by Fahd and Co LLC. For privacy questions or deletion requests, contact the operator using the details below.",
-      arBody:
-        "تدير Fahd and Co LLC خدمة PlanCloser. للاستفسارات المتعلقة بالخصوصية أو طلبات الحذف، تواصل مع المشغّل عبر بيانات الاتصال أدناه.",
-    },
-    {
-      enTitle: "Information organizers enter",
-      arTitle: "المعلومات التي يدخلها المنظمون",
-      enBody:
-        "Organizers use an email address to sign in. They enter a plan title, optional description and default location, currency, optional group size, a voting deadline, and each option’s date, time, location, and estimated cost.",
-      arBody:
-        "يستخدم المنظمون عنوان بريد إلكتروني لتسجيل الدخول. ويدخلون عنوان الخطة ووصفاً وموقعاً افتراضياً عند الحاجة، والعملة وحجم المجموعة اختيارياً وموعد انتهاء التصويت وتاريخ كل خيار ووقته وموقعه وتكلفته التقديرية.",
-    },
-    {
-      enTitle: "Information guests enter",
-      arTitle: "المعلومات التي يدخلها الضيوف",
-      enBody:
-        "Guests do not create accounts. The current response form asks for a name, which options they can attend, and the highest amount they are comfortable spending per person. It does not ask guests for an email address.",
-      arBody:
-        "لا ينشئ الضيوف حسابات. ويطلب نموذج الرد الحالي الاسم والخيارات التي يمكنهم حضورها وأعلى مبلغ مريح لهم لكل شخص. ولا يطلب النموذج عنوان بريد إلكتروني من الضيف.",
-    },
-    {
-      enTitle: "How the information is used",
-      arTitle: "كيف تُستخدم المعلومات",
-      enBody:
-        "Plan details create the invitation and describe the choices. Names and availability help the organizer review responses. Budgets are used by protected server-side logic to score affordability and help select a result. Guest edit tokens let a guest revise a response before voting closes, and request limits help protect the response service.",
-      arBody:
-        "تُستخدم تفاصيل الخطة لإنشاء الدعوة وشرح الخيارات. وتساعد الأسماء والتوافر المنظم على مراجعة الردود. وتستخدم آلية محمية على الخادم الميزانيات لحساب ملاءمة التكلفة والمساعدة في اختيار النتيجة. وتتيح رموز التعديل للضيف تحديث رده قبل إغلاق التصويت، كما تساعد حدود الطلبات في حماية خدمة الردود.",
-    },
-    {
-      enTitle: "What plan links show",
-      arTitle: "ما الذي تعرضه روابط الخطط",
-      enBody:
-        "Treat an invitation link as an access link: anyone who has it can view the plan title, description, default location, options and their dates, times, locations and estimated costs, currency, deadline, and status. After voting closes, the public confirmation page shows the selected option and group-level counts. In the authenticated organizer area, the organizer can see guest names and availability. Guests do not see other guests’ individual responses. Avoid putting information in a plan that should only be shared privately.",
-      arBody:
-        "تعامل مع رابط الدعوة كرابط يتيح الوصول: يمكن لكل من يملكه الاطلاع على عنوان الخطة ووصفها وموقعها الافتراضي والخيارات وتواريخها وأوقاتها ومواقعها وتكاليفها التقديرية والعملة والموعد النهائي والحالة. وبعد إغلاق التصويت تعرض صفحة التأكيد العامة الخيار المختار والأعداد الإجمالية للمجموعة. وفي مساحة المنظم المحمية بتسجيل الدخول، يستطيع المنظم رؤية أسماء الضيوف وتوافرهم. ولا يرى الضيوف ردود الضيوف الآخرين الفردية. تجنب إضافة معلومات ينبغي أن تبقى خاصة.",
-    },
-    {
-      enTitle: "Private budgets",
-      arTitle: "خصوصية الميزانيات",
-      enBody:
-        "A guest’s budget is stored in Supabase and evaluated by server-side decision logic. The individual amount is not shown to the organizer or other guests and is not paired with a person in the returned results. After a plan is confirmed with at least three responses, the app may show group-level budget compatibility counts.",
-      arBody:
-        "تُخزّن ميزانية الضيف في Supabase وتقيّمها آلية القرار على الخادم. ولا يظهر المبلغ الفردي للمنظم أو الضيوف الآخرين، ولا يُربط باسم في النتائج المعروضة. وبعد تأكيد خطة تضم ثلاثة ردود على الأقل، قد يعرض التطبيق أعداد التوافق الإجمالية مع الميزانية.",
-    },
-    {
-      enTitle: "Services and data retention",
-      arTitle: "الخدمات والاحتفاظ بالبيانات",
-      enBody:
-        "Supabase provides organizer authentication and stores plan and response data. Vercel hosts the PlanCloser website. Confirmed plans, plans closed without responses, and cancelled plans are automatically deleted 30 days after they end. Deletion also removes their options, guest responses, availability, and decision records. Draft and open plans are not automatically deleted while active. To request earlier deletion or ask a privacy question, email the team below. We will reply within three calendar days; this is a response timeframe and does not promise that deletion will be completed within three days.",
-      arBody:
-        "توفر Supabase مصادقة المنظمين وتخزّن بيانات الخطط والردود. وتستضيف Vercel موقع PlanCloser. تُحذف الخطط المؤكدة والخطط المغلقة دون ردود والخطط الملغاة تلقائياً بعد 30 يوماً من انتهائها. ويؤدي حذف الخطة إلى حذف خياراتها وردود الضيوف وبيانات التوفر وسجلات القرار المرتبطة بها. لا تُحذف المسودات والخطط المفتوحة تلقائياً ما دامت نشطة. لطلب الحذف قبل الموعد أو للاستفسار عن الخصوصية، راسل الفريق أدناه. سنرد خلال ثلاثة أيام تقويمية؛ وهذه مدة للرد وليست وعداً بإتمام الحذف خلال ثلاثة أيام.",
-    },
-  ];
-  const termsSections = [
-    {
-      enTitle: "Operator",
-      arTitle: "مشغّل الخدمة",
-      enBody:
-        "PlanCloser is operated by Fahd and Co LLC. In these terms, “PlanCloser,” “we,” and “us” refer to that operator.",
-      arBody:
-        "تدير Fahd and Co LLC خدمة PlanCloser. ويُقصد بـ PlanCloser و«نحن» في هذه الشروط ذلك المشغّل.",
-    },
-    {
-      enTitle: "Governing law and venue",
-      arTitle: "القانون الواجب التطبيق والاختصاص المكاني",
-      enBody:
-        "The laws of the Kingdom of Saudi Arabia govern these terms. The competent courts in Medina, Saudi Arabia, will have jurisdiction over disputes relating to them.",
-      arBody:
-        "تخضع هذه الشروط لأنظمة المملكة العربية السعودية، وتختص المحاكم المختصة في المدينة المنورة، المملكة العربية السعودية، بالنظر في النزاعات المتعلقة بها.",
-    },
-    {
-      enTitle: "What PlanCloser does",
-      arTitle: "ما الذي تقدمه PlanCloser",
-      enBody:
-        "PlanCloser lets an organizer offer a small set of activity options, share an invitation link, collect guest availability and private budgets, and present a confirmed result. Guests can respond without an account.",
-      arBody:
-        "تتيح PlanCloser للمنظم عرض مجموعة صغيرة من خيارات النشاط ومشاركة رابط دعوة وجمع توافر الضيوف وميزانياتهم الخاصة ثم عرض نتيجة مؤكدة. ويمكن للضيوف الرد دون إنشاء حساب.",
-    },
-    {
-      enTitle: "Voting and automatic decisions",
-      arTitle: "التصويت والقرارات التلقائية",
-      enBody:
-        "For each option, the server counts guests who are both available and within budget. It ranks options by combined fit, then availability, budget coverage, lower estimated cost, and original option order. The same rules are used when voting closes, so the result is consistent. If nobody responds, the plan closes without a winner. If no option fits everyone, the strongest-ranked option is still selected and the result does not promise universal agreement.",
-      arBody:
-        "يحسب الخادم لكل خيار عدد الضيوف المتاحين والواقعين ضمن الميزانية معاً. ويرتّب الخيارات بحسب التوافق المشترك، ثم التوافر، وتغطية الميزانية، والتكلفة التقديرية الأقل، ثم الترتيب الأصلي للخيار. وتُستخدم القواعد نفسها عند إغلاق التصويت لضمان اتساق النتيجة. إذا لم يرد أحد، تُغلق الخطة دون فائز. وإذا لم يناسب أي خيار الجميع، يُختار الخيار الأعلى ترتيباً دون ادعاء موافقة الجميع.",
-    },
-    {
-      enTitle: "What to expect",
-      arTitle: "ما الذي ينبغي توقعه",
-      enBody:
-        "PlanCloser records the choices and estimates entered by users; it does not verify venue details, make a reservation, book an activity, or handle payments. A confirmed result is a group decision summary, not a guarantee that every guest agrees or that an option remains available. Users should share only information they have permission to submit and keep invitation and edit links private.",
-      arBody:
-        "تسجل PlanCloser الخيارات والتقديرات التي يدخلها المستخدمون، ولا تتحقق من تفاصيل المواقع ولا تجري حجوزات أو تتولى المدفوعات. والنتيجة المؤكدة ملخص لقرار المجموعة، وليست ضماناً لموافقة كل ضيف أو استمرار توفر الخيار. ينبغي للمستخدمين مشاركة المعلومات التي يحق لهم تقديمها فقط والحفاظ على خصوصية روابط الدعوة والتعديل.",
-    },
-    {
-      enTitle: "Updates and contact",
-      arTitle: "التحديثات والتواصل",
-      enBody:
-        "The service may change as the product develops. For questions about these terms or using PlanCloser, contact the team at",
-      arBody:
-        "قد تتغير الخدمة مع تطور المنتج. للاستفسار عن هذه الشروط أو استخدام PlanCloser، تواصل مع الفريق عبر",
-    },
-  ];
-  const sections = terms ? termsSections : privacySections;
-  return (
-    <>
-      <Nav onCreate={() => go("/create")} />
-      <main className="workspace article">
-        <Pill>{terms ? "Terms" : "Privacy"}</Pill>
-        <h1>{terms ? (ar ? "شروط PlanCloser" : "PlanCloser terms") : (ar ? "خصوصية PlanCloser" : "PlanCloser privacy")}</h1>
-        {sections.map((section) => (
-          <section className="legal-section" key={section.enTitle}>
-            <h2>{ar ? section.arTitle : section.enTitle}</h2>
-            <p>
-              {ar ? section.arBody : section.enBody}
-              {terms && section.enTitle === "Updates and contact" ? " " : ""}
-              {terms && section.enTitle === "Updates and contact" && (
-                <a
-                  className="text-ltr"
-                  href="mailto:plancloserofficial@gmail.com"
-                  aria-label={
-                    ar
-                      ? "أرسل بريداً إلى فريق PlanCloser"
-                      : "Email the PlanCloser team"
-                  }
-                >
-                  plancloserofficial@gmail.com
-                </a>
-              )}
-              {terms && section.enTitle === "Updates and contact"
-                ? ar
-                  ? "."
-                  : "."
-                : ""}
-            </p>
-          </section>
-        ))}
-        {!terms && (
-          <section className="legal-section">
-            <h2>{ar ? "التواصل" : "Contact"}</h2>
-            <p>
-              {ar
-                ? "للاستفسار عن الاحتفاظ بالبيانات أو تقديم طلب متعلق بالخصوصية أو الحذف، راسل الفريق على "
-                : "For questions about retention or to make a privacy or deletion request, email the team at "}
-              <a
-                className="text-ltr"
-                href="mailto:plancloserofficial@gmail.com?subject=PlanCloser%20privacy%20request"
-                aria-label={
-                  ar
-                    ? "راسل الفريق بطلب متعلق بالخصوصية"
-                    : "Email a PlanCloser privacy request"
-                }
-              >
-                plancloserofficial@gmail.com
-              </a>
-              .
-            </p>
-          </section>
-        )}
-      </main>
-      <Footer />
-    </>
-  );
+  return <><a className="skip-link" href="#trust-main">{language === "ar" ? "انتقل إلى المحتوى" : "Skip to content"}</a><Nav onCreate={() => go("/create")} /><TrustPages kind={trust ? "trust" : terms ? "terms" : "privacy"} language={language} /><Footer /></>;
 }
+
 function HostDashboard() {
   const [plans, setPlans] = useState<any[]>([]);
   const [error, setError] = useState("");
@@ -4019,6 +3874,12 @@ function HostPlan({ planId }: { planId: string }) {
   const [summary, setSummary] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [anonymousOrganizer, setAnonymousOrganizer] = useState(false);
+  const [overrideOptionId, setOverrideOptionId] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
   const load = useCallback(async () => {
     try {
       const client = requireSupabase();
@@ -4027,15 +3888,45 @@ function HostPlan({ planId }: { planId: string }) {
         { p_plan_id: planId },
       );
       if (rpcError) throw rpcError;
-      setSummary(data);
+      const options = await hydratePlaceOptions(data?.options ?? [], (name, args) => client.functions.invoke(name, args));
+      setSummary(data ? { ...data, options } : data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load plan.");
     }
   }, [planId]);
   useEffect(() => {
-    load();
+    void load();
+    const interval = window.setInterval(() => { void load(); }, 15000);
+    const refresh = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
   }, [load]);
+  useEffect(() => {
+    requireSupabase().auth.getUser().then(({ data }) => {
+      setAnonymousOrganizer(Boolean(data.user?.is_anonymous));
+    });
+  }, []);
+  async function saveRecoveryEmail() {
+    setRecoveryBusy(true);
+    setRecoveryMessage("");
+    try {
+      await requestOrganizerEmailRecovery(
+        (email, redirectTo) => requireSupabase().auth.updateUser(
+          { email },
+          { emailRedirectTo: redirectTo },
+        ),
+        recoveryEmail,
+        `${window.location.origin}/app/plans/${planId}`,
+      );
+      setRecoveryMessage("Check your email to verify recovery access. Your plan is already live.");
+    } catch (e) {
+      setRecoveryMessage(e instanceof Error ? e.message : "Unable to save this email.");
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }
   async function finalize() {
+    if (!window.confirm("Close voting now and calculate the result from the responses received?")) return;
     setBusy(true);
     try {
       const client = requireSupabase();
@@ -4091,6 +3982,51 @@ function HostPlan({ planId }: { planId: string }) {
       setBusy(false);
     }
   }
+  async function reopenVoting() {
+    const wasConfirmed = summary.status === "CONFIRMED";
+    const prompt = wasConfirmed
+      ? "Reopen this confirmed plan for 24 hours? The existing result will be retained in its history, voting will reopen, and the previous winner will be cleared."
+      : "Reopen voting for this plan for another 24 hours? Existing votes will be preserved.";
+    if (!window.confirm(prompt)) return;
+    setBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("reopen_plan_v2", {
+        p_plan_id: planId,
+        p_confirmed: wasConfirmed,
+      });
+      if (rpcError) throw rpcError;
+      await load();
+      setActionNotice("Voting has reopened for 24 hours. Existing responses are preserved and can be edited while voting is open.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to reopen voting.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function overrideWinner() {
+    setActionNotice("");
+    const option = (summary.options ?? []).find((item: any) => item.id === overrideOptionId);
+    if (!option) {
+      setError("Choose an option to confirm.");
+      return;
+    }
+    const label = option.place_name || `${formatDate(option.starts_at)} ${formatTime(option.starts_at)}`;
+    if (!window.confirm(`Force confirm “${label}” as the organizer’s choice? This is an override, not a group-consensus result.`)) return;
+    setBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("override_plan_option", {
+        p_plan_id: planId,
+        p_option_id: overrideOptionId,
+        p_confirmed: true,
+      });
+      if (rpcError) throw rpcError;
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to apply the organizer override.");
+    } finally {
+      setBusy(false);
+    }
+  }
   if (error)
     return (
       <main className="workspace">
@@ -4110,6 +4046,13 @@ function HostPlan({ planId }: { planId: string }) {
       </main>
     );
   const link = `${window.location.origin}/p/${summary.public_token ?? ""}`;
+  const inviteMessage = buildPlanInviteMessage(link);
+  const reminderMessage = buildPlanReminderMessage(
+    summary.title,
+    link,
+    summary.total_responses,
+    Number.isInteger(summary.expected_participants) ? summary.expected_participants : null,
+  );
   return (
     <>
       <Nav onCreate={() => go("/create")} />
@@ -4120,7 +4063,9 @@ function HostPlan({ planId }: { planId: string }) {
         <div className="page-head">
           <div>
             <Pill green={summary.status === "CONFIRMED"}>{summary.status}</Pill>
-            <h2>{summary.title}</h2>
+            {summary.decision_source === "organizer_override" && <Pill>Organizer override</Pill>}
+            {summary.decision_source === "algorithm" && <Pill green>Algorithm decision</Pill>}
+            <h1>{summary.title}</h1>
             <p>
               {summary.total_responses} responses · closes{" "}
               {new Date(summary.closes_at).toLocaleString()}
@@ -4130,11 +4075,28 @@ function HostPlan({ planId }: { planId: string }) {
             <button className="secondary" onClick={() => copyText(link)}>
               <Copy size={14} /> Copy invite
             </button>
-            <button className="secondary" onClick={() => shareText(link)}>
-              <Share2 size={14} /> Share invite
+            <button className="secondary" onClick={() => whatsappShare(inviteMessage)}>
+              <Share2 size={14} /> WhatsApp invite
             </button>
+            {summary.status === "OPEN" && new Date(summary.closes_at).getTime() > Date.now() && (
+              <button className="secondary" onClick={() => whatsappShare(reminderMessage)}>
+                <Share2 size={14} /> Send reminder
+              </button>
+            )}
           </div>
         </div>
+        {anonymousOrganizer && (
+          <section className="panel recovery-panel" aria-labelledby="recovery-heading">
+            <h3 id="recovery-heading">Save your plan for later</h3>
+            <p className="muted">Add your email to manage this plan from another device. Your plan is already live. If you lose this browser session before verifying an email, you may lose management access.</p>
+            <div className="field-row">
+              <label>Email<input type="email" autoComplete="email" value={recoveryEmail} onChange={(event) => setRecoveryEmail(event.target.value)} placeholder="you@example.com" /></label>
+              <button className="primary" disabled={recoveryBusy || !recoveryEmail.includes("@")} onClick={saveRecoveryEmail}>{recoveryBusy ? "Sending…" : "Save with email"}</button>
+            </div>
+            {recoveryMessage && <p role="status" className="muted">{recoveryMessage}</p>}
+            <button className="text-btn" onClick={() => setAnonymousOrganizer(false)}>Maybe later</button>
+          </section>
+        )}
         {summary.status === "NO_CONSENSUS" && (
           <div className="panel" role="status">
             <h3>No suitable option found</h3>
@@ -4144,6 +4106,7 @@ function HostPlan({ planId }: { planId: string }) {
           </div>
         )}
         <div className="create-grid">
+          {actionNotice && <p className="host-action-notice" role="status">{actionNotice}</p>}
           <div className="panel">
             <h3>Response progress</h3>
             <div className="metric-row">
@@ -4161,14 +4124,11 @@ function HostPlan({ planId }: { planId: string }) {
               <div className="respondents" key={option.id}>
                 <div>
                   <span>
-                    {formatDate(option.starts_at)} ·{" "}
+                  {option.place_name ? `${option.place_name} · ` : ""}{formatDate(option.starts_at)} ·{" "}
                     {formatTime(option.starts_at)}
                   </span>
                   <span>
-                    {option.availability_count} available ·{" "}
-                    {option.budget_compatible_count == null
-                      ? "budget fit stays private while voting is open"
-                      : `${option.budget_compatible_count} fit budget`}
+                    {option.availability_count} yes · {option.maybe_count ?? 0} maybe
                   </span>
                 </div>
               </div>
@@ -4183,13 +4143,13 @@ function HostPlan({ planId }: { planId: string }) {
                 </div>
               </div>
             ))}
+            {(summary.respondents ?? []).filter((r: any) => r.note).map((r: any) => (
+              <p className="muted" key={`note-${r.id}`}><b>{r.guest_name}:</b> {r.note}</p>
+            ))}
           </div>
           <div className="panel share-panel">
             <h3>Plan controls</h3>
-            <p className="muted">
-              Budget values remain server-only. This view shows only aggregate
-              compatibility.
-            </p>
+            <p className="muted">Individual budgets and budget-derived totals stay private.</p>
             {summary.status === "OPEN" && (
               <>
                 <button
@@ -4216,12 +4176,31 @@ function HostPlan({ planId }: { planId: string }) {
               </>
             )}
             {summary.status === "CONFIRMED" && (
-              <button
-                className="primary full"
-                onClick={() => go(`/plan/${summary.public_token}/confirmed`)}
-              >
-                Open confirmed plan <ArrowRight size={16} />
-              </button>
+              <>
+                <button className="primary full" onClick={() => go(`/plan/${summary.public_token}/confirmed`)}>
+                  Open confirmed plan <ArrowRight size={16} />
+                </button>
+                <button className="secondary full" disabled={busy} onClick={reopenVoting}>Reopen voting (+24 hours)</button>
+              </>
+            )}
+            {["NO_CONSENSUS", "CLOSED_NO_RESPONSES"].includes(summary.status) && (
+              <button className="secondary full" disabled={busy} onClick={reopenVoting}>Reopen voting (+24 hours)</button>
+            )}
+            {["OPEN", "NO_CONSENSUS"].includes(summary.status) && (
+              <section className="host-override-controls" aria-labelledby="override-heading">
+                <h4 id="override-heading">Force confirm / Host override</h4>
+                <p className="muted">Choose a valid plan option. Guests will see that this was your choice, not a group consensus.</p>
+                <label>
+                  Option to confirm
+                  <select value={overrideOptionId} onChange={(event) => setOverrideOptionId(event.target.value)}>
+                    <option value="">Choose an option</option>
+                    {(summary.options ?? []).filter((option: any) => new Date(option.starts_at).getTime() > Date.now()).map((option: any) => (
+                      <option key={option.id} value={option.id}>{option.place_name || `${formatDate(option.starts_at)} · ${formatTime(option.starts_at)}`}</option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="secondary full" disabled={busy || !overrideOptionId} onClick={overrideWinner}>Confirm selected option as organizer</button>
+              </section>
             )}
           </div>
         </div>
@@ -4250,7 +4229,7 @@ function NotFound() {
   );
 }
 
-function OrganizerGate({ children }: { children: React.ReactNode }) {
+function OrganizerGate({ children, allowAnonymous = false }: { children: React.ReactNode; allowAnonymous?: boolean }) {
   const [state, setState] = useState<"loading" | "ready" | "error">(
     "loading",
   );
@@ -4259,18 +4238,13 @@ function OrganizerGate({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const client = requireSupabase();
-        const { data: sessionData, error: sessionError } =
-          await client.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!sessionData.session) {
+        const session = await ensureVerifiedOrganizerSession(client.auth, allowAnonymous);
+        if (!session) {
           if (active) go("/login");
           return;
         }
-        const { data, error } = await client.auth.getUser();
-        if (error) throw error;
         if (!active) return;
-        if (!data.user) go("/login");
-        else setState("ready");
+        setState("ready");
       } catch {
         if (active) setState("error");
       }
@@ -4278,7 +4252,7 @@ function OrganizerGate({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [allowAnonymous]);
   if (state === "ready") return <>{children}</>;
   if (state === "error")
     return (
@@ -4318,6 +4292,7 @@ type MetadataKey =
   | "create"
   | "dashboard"
   | "hostPlan"
+  | "trust"
   | "privacy"
   | "terms"
   | "notFound";
@@ -4394,6 +4369,7 @@ const PAGE_METADATA: Record<Language, Record<MetadataKey, PageMetadata>> = {
       description:
         "Review responses and manage the status and deadline for your PlanCloser plan.",
     },
+    trust: { title: "Trust center | PlanCloser", description: "Understand private budgets, invitation access, organizer choices and how to contact the team." },
     privacy: {
       title: "Privacy | PlanCloser",
       description:
@@ -4480,6 +4456,7 @@ const PAGE_METADATA: Record<Language, Record<MetadataKey, PageMetadata>> = {
       description:
         "راجع الردود وأدر حالة الخطة وموعدها النهائي في PlanCloser.",
     },
+    trust: { title: "مركز الثقة | PlanCloser", description: "اعرف كيف تعمل خصوصية الميزانية وروابط الدعوة واختيار المنظم والتواصل مع الفريق." },
     privacy: {
       title: "الخصوصية | PlanCloser",
       description:
@@ -4513,6 +4490,7 @@ function metadataKey(path: string): MetadataKey {
   if (path === "/create") return "create";
   if (path === "/app") return "dashboard";
   if (path.startsWith("/app/plans/")) return "hostPlan";
+  if (path === "/trust") return "trust";
   if (path === "/privacy") return "privacy";
   if (path === "/terms") return "terms";
   return "notFound";
@@ -4550,12 +4528,10 @@ function App() {
   const create = () => go("/create");
   if (normalizedPath === "/create")
     return (
-      <OrganizerGate>
-        <RealCreate
-          onBack={() => go("/")}
-          onPublished={(token) => go(`/p/${token}`)}
-        />
-      </OrganizerGate>
+      <RealCreate
+        onBack={() => go("/")}
+        onPublished={(planId) => go(`/app/plans/${planId}?published=1`)}
+      />
     );
   if (normalizedPath === "/app")
     return (
@@ -4607,6 +4583,7 @@ function App() {
     ].includes(normalizedPath)
   )
     return <Article slug={normalizedPath} />;
+  if (normalizedPath === "/trust") return <Legal terms={false} trust />;
   if (normalizedPath === "/privacy") return <Legal terms={false} />;
   if (normalizedPath === "/terms") return <Legal terms />;
   if (normalizedPath === "/")
@@ -4616,6 +4593,6 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <>
     <App />
-    <Analytics />
+    <Analytics beforeSend={filterAnalyticsEvent} debug={false} />
   </>
 );

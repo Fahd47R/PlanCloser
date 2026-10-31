@@ -19,6 +19,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['api/**/*.js'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     files: ['scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { 'no-useless-assignment': 'off' },

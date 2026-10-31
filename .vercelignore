@@ -7,3 +7,4 @@ output/
 .supabase-db-password
 .vercel/
 .git/
+.tmp/

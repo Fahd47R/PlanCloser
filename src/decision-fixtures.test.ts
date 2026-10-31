@@ -37,4 +37,13 @@ describe("public decision examples", () => {
     expect(ranked[0].sortOrder).toBe(2);
     expect(ranked[0].fit).toBe(7);
   });
+
+  it("provides Arabic labels for every homepage example time option", () => {
+    expect(HOME_EXAMPLE_ROWS.every((row) => row.optionAr.trim().length > 0)).toBe(true);
+    expect(HOME_EXAMPLE_ROWS.map((row) => row.optionAr)).toEqual([
+      "الجمعة · ٦:٣٠ مساءً",
+      "السبت · ٧:٣٠ مساءً",
+      "الأحد · ١:٠٠ ظهراً",
+    ]);
+  });
 });
