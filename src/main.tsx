@@ -260,6 +260,14 @@ function formatTime(iso: string) {
     minute: "2-digit",
   }).format(new Date(iso));
 }
+function formatOptionInputDate(date: string, time: string, language: Language) {
+  const parsed = new Date(`${date}T${time}`);
+  if (!date || !time || Number.isNaN(parsed.getTime())) return `${date} · ${time}`;
+  return parsed.toLocaleString(language === "ar" ? "ar" : "en");
+}
+function formatCount(value: number, language: Language) {
+  return new Intl.NumberFormat(language === "ar" ? "ar" : "en").format(value);
+}
 function formatMoney(amount: number, currency: string) {
   try {
     return new Intl.NumberFormat(undefined, {
@@ -1960,6 +1968,20 @@ function RealCreate({
   function invalid(field: string, message: string): never { setInvalidField(field); throw new Error(message); }
   function fieldProps(field: string) { return { id: field, "aria-invalid": invalidField === field || undefined, "aria-describedby": invalidField === field ? "create-error" : undefined }; }
   const [busy, setBusy] = useState(false);
+  const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
+  function editStep(targetStep: number) {
+    setError("");
+    setInvalidField("");
+    setStep(targetStep);
+  }
+  function editOption(index: number) {
+    editStep(2);
+    window.requestAnimationFrame(() => {
+      const row = optionRefs.current[index];
+      row?.scrollIntoView({ block: "center", behavior: "auto" });
+      row?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
+    });
+  }
   useEffect(() => {
     sessionStorage.setItem(
       CREATE_DRAFT_KEY,
@@ -2157,7 +2179,7 @@ function RealCreate({
         </div>
         <div className="create-grid">
           <div className="panel form-panel">
-            <Pill>Step {step} of 4</Pill>
+                  <Pill>{ar ? `الخطوة ${formatCount(step, language)} من ${formatCount(4, language)}` : `Step ${step} of 4`}</Pill>
             {step === 1 && (
               <>
                 <h2>What are you doing?</h2>
@@ -2212,14 +2234,14 @@ function RealCreate({
                       onChange={(e) => setCurrency(e.target.value)}
                     >
                       <option value="SAR">SAR — Saudi riyal</option>
-                      <option value="AED">AED — UAE dirham</option>
+                      <option value="AED">{ar ? "AED — الدرهم الإماراتي" : "AED — UAE dirham"}</option>
                       <option value="USD">USD — US dollar</option>
                       <option value="EUR">EUR — Euro</option>
                       <option value="GBP">GBP — British pound</option>
                     </select>
                   </label>
                   <label>
-                    Guest response limit
+                    {ar ? "الحد الأقصى لردود الضيوف" : "Guest response limit"}
                     <input
                       type="number"
                       min="2"
@@ -2231,7 +2253,7 @@ function RealCreate({
                       required
                     />
                     <span className="field-hint">
-                      The invite accepts up to this many distinct responses.
+                      {ar ? "يقبل رابط الدعوة هذا العدد من الردود المختلفة كحد أقصى." : "The invite accepts up to this many distinct responses."}
                     </span>
                   </label>
                 </div>
@@ -2252,28 +2274,28 @@ function RealCreate({
               <>
                 <h2>When could you go?</h2>
                 <p className="muted">
-                  Add 2–5 options. Friends will choose what works for them.
+                  {ar ? "أضف من خيارين إلى خمسة. سيختار أصدقاؤك ما يناسبهم." : "Add 2–5 options. Friends will choose what works for them."}
                 </p>
                 {optionInputs.map((item, i) => (
-                  <div className="option-line option-line-rich" key={i}>
-                    <b>{item.placeName ? `${item.placeName}` : `Option ${i + 1}`}</b>
+                  <div className="option-line option-line-rich" key={i} ref={(node) => { optionRefs.current[i] = node; }}>
+                    <b>{item.placeName || (ar ? `الخيار ${formatCount(i + 1, language)}` : `Option ${i + 1}`)}</b>
                     <input
                       {...fieldProps(`option-${i}-date`)}
-                      aria-label={`Option ${i + 1} date`}
+                      aria-label={ar ? `تاريخ الخيار ${i + 1}` : `Option ${i + 1} date`}
                       type="date"
                       value={item.date}
                       onChange={(e) => updateOption(i, "date", e.target.value)}
                     />
                     <input
                       {...fieldProps(`option-${i}-time`)}
-                      aria-label={`Option ${i + 1} time`}
+                      aria-label={ar ? `وقت الخيار ${i + 1}` : `Option ${i + 1} time`}
                       type="time"
                       value={item.time}
                       onChange={(e) => updateOption(i, "time", e.target.value)}
                     />
                     <input
-                      aria-label={`Option ${i + 1} location`}
-                      placeholder="Location"
+                      aria-label={ar ? `موقع الخيار ${i + 1}` : `Option ${i + 1} location`}
+                      placeholder={ar ? "الموقع" : "Location"}
                       value={item.location}
                       maxLength={240}
                       onChange={(e) =>
@@ -2281,30 +2303,30 @@ function RealCreate({
                       }
                     />
                     <div className="option-cost-editor">
-                    <label className="field-hint">Estimated cost per person (~{currency})
+                    <label className="field-hint">{ar ? `التكلفة التقديرية للفرد (نحو ${currency})` : `Estimated cost per person (~${currency})`}
                     <input
                       {...fieldProps(`option-${i}-cost`)}
-                      aria-label={`Option ${i + 1} cost`}
+                      aria-label={ar ? `تكلفة الخيار ${i + 1}` : `Option ${i + 1} cost`}
                       type="number"
                       min="0"
                       max="1000000"
                       step="0.01"
-                      placeholder="Custom amount"
+                      placeholder={ar ? "مبلغ مخصص" : "Custom amount"}
                       data-option-cost={i}
                       value={item.cost}
                       onChange={(e) => updateOption(i, "cost", e.target.value)}
                     />
                     </label>
-                    <div className="price-quick-picks" role="group" aria-label={`Option ${i + 1} estimated price shortcuts`}>
-                      {[{ label: "Free", value: "0" }, { label: `~35 ${currency}`, value: "35" }, { label: `~65 ${currency}`, value: "65" }, { label: `~100+ ${currency}`, value: "100" }].map((tier) => (
+                    <div className="price-quick-picks" role="group" aria-label={ar ? `اختصارات السعر التقديري للخيار ${i + 1}` : `Option ${i + 1} estimated price shortcuts`}>
+                      {[{ label: ar ? "مجاني" : "Free", value: "0" }, { label: ar ? `نحو ٣٥ ${currency}` : `~35 ${currency}`, value: "35" }, { label: ar ? `نحو ٦٥ ${currency}` : `~65 ${currency}`, value: "65" }, { label: ar ? `نحو ١٠٠+ ${currency}` : `~100+ ${currency}`, value: "100" }].map((tier) => (
                         <button type="button" key={tier.value} className={item.cost === tier.value ? "chosen" : ""} aria-pressed={item.cost === tier.value} onClick={() => updateOption(i, "cost", tier.value)}>{tier.label}</button>
                       ))}
-                      <button type="button" className={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100" ? "chosen" : ""} aria-pressed={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100"} onClick={() => {
+                      <button type="button" aria-label={ar ? "مبلغ مخصص" : "Custom amount"} className={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100" ? "chosen" : ""} aria-pressed={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100"} onClick={() => {
                         if (["0", "35", "65", "100"].includes(item.cost)) updateOption(i, "cost", "");
                         window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-option-cost="${i}"]`)?.focus(), 0);
-                      }}>Custom amount</button>
+                      }}>{ar ? "مبلغ مخصص" : "Custom amount"}</button>
                     </div>
-                    <small className="field-hint">Prices are estimates, not quotes. {item.placePriceLevel && item.placePriceLevel !== "UNSPECIFIED" ? `Provider price level: ${item.placePriceLevel.toLowerCase().replace(/_/g, " ")}.` : ""}</small>
+                      <small className="field-hint">{ar ? "الأسعار تقديرية وليست عروض أسعار." : "Prices are estimates, not quotes."} {item.placePriceLevel && item.placePriceLevel !== "UNSPECIFIED" ? `${ar ? "مستوى السعر لدى مزود البيانات:" : "Provider price level:"} ${item.placePriceLevel.toLowerCase().replace(/_/g, " ")}.` : ""}</small>
                     </div>
                   </div>
                 ))}
@@ -2355,7 +2377,7 @@ function RealCreate({
                 <div className="review deadline-review">
                   <Timer size={24} />
                   <label>
-                    Voting deadline
+                    {ar ? "موعد إغلاق التصويت" : "Voting deadline"}
                     <input
                       type="datetime-local"
                       {...fieldProps("voting-deadline")}
@@ -2364,7 +2386,7 @@ function RealCreate({
                     />
                   </label>
                   <p className="deadline">
-                    Guests see this in your local timezone (
+                    {ar ? "يرى الضيوف الوقت حسب منطقتك الزمنية المحلية (" : "Guests see this in your local timezone ("}
                     {Intl.DateTimeFormat().resolvedOptions().timeZone}).
                   </p>
                 </div>
@@ -2377,32 +2399,39 @@ function RealCreate({
                   className="primary full"
                   onClick={() => advance(4)}
                 >
-                  Review plan <ArrowRight size={16} />
+                  {ar ? "مراجعة الخطة" : "Review plan"} <ArrowRight size={16} />
                 </button>
               </>
             )}
             {step === 4 && (
               <>
-                <h2>Review and publish</h2>
+                <h2>{ar ? "مراجعة الخطة ونشرها" : "Review and publish"}</h2>
                 <PlanningTrustNote ar={ar} />
                 <div className="review">
-                  <Pill green>Ready to share</Pill>
-                  <h4>{title || "Untitled plan"}</h4>
+                  <Pill green>{ar ? "جاهزة للمشاركة" : "Ready to share"}</Pill>
+                  <div className="review-section-heading">
+                    <h3>{ar ? "تفاصيل الخطة" : "Plan details"}</h3>
+                    <button type="button" className="text-btn" onClick={() => editStep(1)}>{ar ? "تعديل تفاصيل الخطة" : "Edit plan details"}</button>
+                  </div>
+                  <h4>{title || (ar ? "خطة بلا عنوان" : "Untitled plan")}</h4>
+                  {description.trim() && <p>{description.trim()}</p>}
+                  <p>{location.trim() || (ar ? "لم يتم تحديد موقع افتراضي" : "No default location")}</p>
                   <p>
-                    {optionInputs.length} options · {currency.toUpperCase()} · Budget answers
-                    private
+                    {ar ? `${optionInputs.length} خيارات · ${currency.toUpperCase()} · حد الردود ${expectedParticipants} · إجابات الميزانية خاصة` : `${optionInputs.length} options · ${currency.toUpperCase()} · Response limit ${expectedParticipants} · Budget answers private`}
                   </p>
                   <p className="deadline">
-                    Voting closes {new Date(closeAt).toLocaleString()}.
+                    {ar ? `ينتهي التصويت ${new Date(closeAt).toLocaleString("ar")}.` : `Voting closes ${new Date(closeAt).toLocaleString("en")}.`}
                   </p>
+                  <button type="button" className="text-btn" onClick={() => editStep(3)}>{ar ? "تعديل الموعد والإعدادات" : "Edit deadline and settings"}</button>
+                  <h3>{ar ? "الخيارات" : "Options"}</h3>
                   <ol className="review-options">
                     {optionInputs.map((option, index) => (
                       <li key={index}>
                         <strong>{option.placeName || (ar ? `الخيار ${index + 1}` : `Option ${index + 1}`)}</strong>
-                        <p>{option.date} · {option.time}</p>
+                        <p>{formatOptionInputDate(option.date, option.time, language)}</p>
                         <p>{option.location || location || (ar ? "لم يحدد المكان" : "Location not specified")}</p>
                         <p>{Number(option.cost) === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تقريباً" : "Estimated"} ${formatMoney(Number(option.cost), currency)}`}</p>
-                        <button className="text-btn" onClick={() => setStep(2)}>{ar ? "تعديل الخيار" : "Edit option"} {index + 1}</button>
+                        <button className="text-btn" onClick={() => editOption(index)}>{ar ? "تعديل الخيار" : "Edit option"} {index + 1}</button>
                       </li>
                     ))}
                   </ol>
@@ -2417,7 +2446,7 @@ function RealCreate({
                   disabled={busy}
                   onClick={publish}
                 >
-                  {busy ? "Creating…" : "Create plan & get link"}{" "}
+                  {ar ? (busy ? "جارٍ إنشاء الخطة…" : "أنشئ الخطة واحصل على الرابط") : (busy ? "Creating…" : "Create plan & get link")}{" "}
                   {!busy && <ArrowRight size={16} />}
                 </button>
               </>
@@ -2427,10 +2456,10 @@ function RealCreate({
             <Pill>{ar ? "المشاركة بعد النشر" : "Sharing after publication"}</Pill>
             <h3>Share your plan</h3>
             <p className="muted">
-              Guests can vote from this link without signing up.
+              {ar ? "يمكن للضيوف التصويت عبر هذا الرابط دون إنشاء حساب." : "Guests can vote from this link without signing up."}
             </p>
             <div className="link-box">
-              Your secure guest link appears after publishing <Copy size={15} />
+              {ar ? "سيظهر رابط الضيوف الآمن بعد النشر" : "Your secure guest link appears after publishing"} <Copy size={15} />
             </div>
             <p>{ar ? "خطتك مسودة حتى تضغط إنشاء الخطة." : "Your plan is a draft until you select Create plan & get link."}</p>
           </div>
@@ -3149,7 +3178,7 @@ function RealGuestFlow({
               <span><b>{o.name || o.date}</b><small>{o.name ? `${o.date} · ${o.time} · ` : ""}{o.location}</small></span>
               <strong>{o.time}</strong>
               <small className="option-estimate">{o.cost === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تكلفة تقديرية للفرد" : "Estimated per person"}: ${formatMoney(o.cost, plan.currency)}`}</small>
-              <div className="availability-choice" role="group" aria-label={`Availability for ${o.date} ${o.time}`}>
+              <div className="availability-choice" role="group" aria-label={ar ? `التوافر لـ ${o.name || o.date} ${o.time}` : `Availability for ${o.name || o.date} ${o.time}`}>
                 {(["yes", "maybe", "no"] as const).map((choice) => (
                   <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
                     {ar ? (choice === "yes" ? "نعم" : choice === "maybe" ? "عند الحاجة" : "لا") : (choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No")}
@@ -3187,8 +3216,8 @@ function RealGuestFlow({
               </button>
             ))}
           </div>
-          <label className="custom-budget">
-            Or enter an exact amount ({plan.currency})
+            <label className="custom-budget">
+            {ar ? `أو أدخل مبلغاً محدداً (${plan.currency})` : `Or enter an exact amount (${plan.currency})`}
             <input
               type="number"
               min="0"

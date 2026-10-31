@@ -4438,5 +4438,112 @@ html[data-theme="dark"] .metric-row small {
 [aria-invalid="true"] { outline: 2px solid #ba4141; outline-offset: 2px; }
 .photo.plan-neutral { background: linear-gradient(135deg, #1d5964, #26365a); }
 
+/* Mobile navigation and form refinements. */
+@media (max-width: 800px) {
+  .mobile-menu {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+  .mobile-language-picker .language-toggle {
+    width: 108px;
+    height: 52px;
+    padding: 3px;
+  }
+  .mobile-language-picker .language-thumb {
+    top: 3px;
+    left: 3px;
+    width: 44px;
+    height: 44px;
+  }
+  .mobile-language-picker .language-toggle button {
+    height: 44px;
+  }
+  .mobile-language-picker .language-toggle.is-ar .language-thumb { transform: translateX(50px); }
+  .mobile-nav-popover,
+  .account-popover {
+    inset-inline-end: 0;
+    inset-inline-start: auto;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
+  }
+  .mobile-nav-popover a,
+  .mobile-nav-popover button:not(.primary),
+  .account-popover button {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    padding-block: 10px;
+  }
+  .mobile-nav-popover .theme-toggle {
+    min-height: 44px;
+  }
+  .form-panel :is(input, select, textarea),
+  .guest-card :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .price-quick-picks {
+    gap: 8px;
+  }
+  .price-quick-picks button {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .option-line-rich {
+    gap: 12px;
+    padding: 16px;
+  }
+  .option-line-rich input {
+    min-width: 0;
+  }
+  .option-line-rich b {
+    align-self: center;
+    font-size: 14px;
+  }
+  .option-line-rich:focus-within {
+    border-color: var(--teal-dark);
+    box-shadow: 0 0 0 3px rgba(12, 174, 155, 0.14);
+  }
+  .review-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .review-section-heading :is(button, a) {
+    min-height: 44px;
+  }
+  .field-row {
+    row-gap: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  nav .brand { gap: 7px; font-size: 15px; }
+  nav .brand-mark { width: 24px; height: 24px; }
+  nav .brand-version { display: none; }
+}
+
+@media (max-width: 430px) {
+  .option-line-rich {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .option-line-rich > b,
+  .option-line-rich > input,
+  .option-line-rich > .option-cost-editor {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+  .option-line-rich > input {
+    box-sizing: border-box;
+  }
+}
+
 /* Closure audit: make review content readable and preserve heading hierarchy. */
 .page-head h1{font-size:32px;line-height:1.2;letter-spacing:-.04em;margin:14px 0 10px}.form-panel>h2{font-size:25px;line-height:1.3;letter-spacing:-.025em;margin:20px 0}.form-panel .review p{font-size:14px;line-height:1.7;color:var(--muted)}.form-panel .review .deadline{font-size:13px}.guest-card h1{font-size:28px;line-height:1.3;letter-spacing:-.025em;margin:18px 0}.guest-card.center p{font-size:15px;line-height:1.7}.review-options strong{font-size:16px}.review-options .text-btn{min-height:44px;font-size:13px}
