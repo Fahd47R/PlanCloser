@@ -1,56 +1,41 @@
-# PlanCloser design QA
+# Approved mobile design QA — 1 November 2026
 
-Final production review: 2026-08-13.
+## Sources and captures
 
-## Approved direction preserved
+Selected visual truth: design-references/homepage-approved.png, voting-approved.png and confirmed-approved.png (each 1024 x 1536 raster pixels). Existing production logo is the deliberate brand source instead of the generated marks.
 
-The selected Social Momentum direction remains intact: warm canvas, deep navy, PlanCloser teal, clear decision-story sections, real activity imagery, human avatars, and a focused options-to-confirmation narrative. The audit fixed implementation defects without replacing the approved design.
+Implementation: output/approved-mobile/home-final.jpg, voting-final.jpg and confirmed-final.jpg. In-app browser, English/dark, CSS viewport 390 x 1200. Browser captures are 375–390px wide with compositor/scrollbar scaling; comparison sheets normalize each source/capture to 390px width without stretching their aspect ratios. These are conceptual raster sources without supplied CSS viewport/DPR. Pixel-identical geometry is not asserted.
 
-The interface now uses locally bundled Instrument Sans instead of a generic/system or remote AI-template-style font. Shared tokens, controls, panels, focus states, and responsive rules apply across landing, content, auth, organizer, guest, and confirmed-plan routes.
+Full-view comparisons: output/approved-mobile/homepage-comparison-final.jpg, voting-comparison-final.jpg, confirmed-comparison-final.jpg. Focused comparisons: homepage-detail-final.jpg, voting-detail-final.jpg and confirmed-detail-final.jpg. The first stale confirmed capture showed the preceding guest page and was discarded; the final capture was checked against its route, heading and screenshot before use.
 
-## Fixes from visual feedback
+States: homepage initial Yes/conditional/No and 75 SAR; guest example first Yes and 65 SAR with the second unanswered; result uses the pre-existing clearly labelled demo aggregates. Its real demo dates/cost/counts differ from the illustrative artwork. Actual staging data was separately verified.
 
-- Added a compact EN / ع language switcher with persistent selection and RTL layout support.
-- Removed the experimental top-of-page walkthrough at the final product direction, keeping the approved landing composition focused.
-- Strengthened the “Why this wins” hierarchy with a high-contrast navy explanation panel and warm yellow trust cue.
-- Reduced six oversized feature panels into a compact three-column desktop matrix and concise single-column mobile rows.
-- Reworked the bland company footer column into a structured independent-team card, clear contact action, and dedicated privacy reassurance.
-- Raised low-contrast/dim landing copy and section headings.
-- Added deliberate spacing between split headline phrases and removed unnecessary headline periods.
-- Removed the horizontal decision-flow scrollbar at narrow widths.
-- Replaced the initial mark with the approved, legible PlanCloser logo treatment.
-- Gave every How It Works and Features card topic-specific copy.
-- Expanded the footer into product, company/contact, and trust/privacy sections.
-- Added a focused, accessible email-sent dialog to the magic-link flow.
-- Corrected currency display, line wrapping, mobile navigation, overflow, and protected-route loading/error states.
-- Changed confirmed-plan metrics so safe availability is distinct from protected budget-derived fit data.
+## Comparison history
 
-## Interaction and accessibility QA
+1. P1 inherited hero inset and dark navigation surface differed from the reference: removed double hero padding, scoped the canvas/header tokens and corrected white/teal headline emphasis. Final home capture shows the new hierarchy and selected states.
+2. P2 oversized inherited gaps and small language controls: removed inherited widget grid spacing, tightened the card/type rhythm, kept language/vote/preset targets >=44px and 16px form inputs. Final captures show the post-fix rhythm; responsive DOM measurements had no overflow/outside targets.
+3. P2 Arabic fallback and dynamic times: applied the established Segoe UI/Tahoma stack, localized time/availability labels and mirrored directional arrows. Arabic at 320/360/390/430px plus landscape and desktop was inspected/measured. English light was separately inspected.
+4. P2 legacy demo alternatives repeated the winner: filter by winner ID rather than slicing unsorted rows. The expanded Arabic alternatives showed only the two other options.
+5. P2 slider tick spacing did not correspond to numeric values: corrected 0/50/100/200 positions to 0/25/50/100 percent.
 
-- Guest response confirmation is no longer a dead end: it offers a prominent homepage action while preserving response editing for real plans.
-- The updated confirmation was verified locally, on preview, and on production; its final capture is in `design-qa/guest-response-flow/02-response-confirmed.png`.
-- Visible interactive controls have real actions; the unused legacy placeholder login control was removed from source.
-- Mobile navigation supports outside click, Escape, focus restoration, and a dynamic accessible label.
-- The email-sent dialog traps focus, closes with Escape, and restores focus.
-- Keyboard-activated cards use Enter/Space; inputs retain labels, validation messages, length limits, and visible focus states.
-- Reduced-motion preferences disable nonessential motion. Functionality is not hover-only.
-- Destructive host actions require confirmation and show real server states.
+## Required fidelity surfaces
 
-## Responsive evidence
+- Typography: Instrument Sans retained, strong compact heading hierarchy and clear input labels; Arabic gets the established fallback. No title/venue clipping in tested views.
+- Spacing/layout: approved single-column hierarchy, deliberate three-state rows, separate budget section and one result card. Main controls preserve mobile touch sizing. The functional pages scroll more than the compressed raster concept rather than shrinking controls to its scaled ~20–30px dimensions.
+- Colors/tokens: petrol #132a2e, card #1c343d, border #36535d, teal #0cae9b/#53d3bf, conditional gold #f2cc72; readable light counterparts retained.
+- Assets: original PlanCloser raster mark, existing font package and library line icons. No screenshot-as-UI, invented venue photo or generated logo replacement.
+- Copy/content: approved explanations and privacy wording; actual values remain genuine to data. No fabricated live metrics or absolute security/consensus claims. Organizer-selected results stay clearly distinguished from group recommendations.
 
-The latest annotated landing-page refinements were rechecked at the original 917 × 792 review viewport and at 390 px mobile. The page has no horizontal overflow, the compact feature matrix reflows cleanly, and the browser console reports zero errors or warnings.
+## Functional evidence
 
-The language switch was verified on the live deployment in Arabic mode: `dir="rtl"`, `lang="ar"`, translated navigation and hero copy, and zero mobile overflow.
+148 tests passed, plus typecheck, ESLint and Vite build (existing third-party directive / bundle-size warnings). In-app browser console had no error logs. Homepage votes, keyboard budget changes, no-fit state and reset worked. Guest validation focused its alert; custom budget focus and entry worked. Calendar download parsed as a valid 90-minute UTC event. Maps/WhatsApp hrefs contain public plan details, not budgets or edit credentials.
 
-The live production matrix passed 14 routes at each of 390, 768, and 1440 px: **42/42**, with no horizontal overflow and zero console errors/warnings. Final captures are in `output/playwright/production-final-mobile.png`, `production-final-tablet.png`, and `production-final-desktop.png`.
+The deployed staging preview published one disposable three-option plan. Guest submission, organizer polling, reload recovery with budget blank, and keyboard editing succeeded. Authorized backend finalization produced a real confirmed result. The disposable plan and new anonymous test owner were removed afterward. No production mutation or deployment.
 
-Image assets were converted to sized/lazy WebP resources. The final landing sample transferred 200 KiB of images and recorded zero layout-shift entries. Locally hosted fonts remove the external Google Fonts dependency.
+## Follow-up polish / limits
 
-## Findings
+- P3: generated icon shapes and subtle ticket notches are approximated by existing library icons and a restrained rounded card; the original logo intentionally differs from the generated marks.
+- Intentional runtime differences: live values, optional note/recovery/privacy controls, responsive reflow and accessible hit areas are retained. This is a faithful functional translation, not a claim of pixel-identical raster reproduction.
+- Physical phones, OS keyboard/date-picker behavior, screen-reader use and calendar-app import remain unverified. The existing separate browser audit script was updated to current selectors and a forced dummy backend, but was not executed in this pass; direct in-app browser checks were used.
 
-- P0: none remaining.
-- P1: none remaining.
-- P2: none remaining after the audit fixes.
-- P3: field performance should still be monitored with real-user data as traffic grows; the current result is a lab sample.
-
-Final result: passed.
+final result: passed

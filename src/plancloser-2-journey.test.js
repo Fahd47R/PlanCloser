@@ -29,7 +29,7 @@ describe("PlanCloser 2 integrated organizer journey contracts", () => {
     expect(source).toContain('client.rpc("finalize_plan"');
     expect(source).toContain('rpc("reopen_plan_v2"');
     expect(source).toContain('rpc("override_plan_option"');
-    expect(source).toContain("not a group-consensus result");
+    expect(source).toContain("organizerOverride={isOrganizerOverride}");
     expect(source).toContain("decision_source === \"organizer_override\"");
   });
 
@@ -49,7 +49,7 @@ describe("PlanCloser 2 integrated organizer journey contracts", () => {
     expect(source).toContain('"انسخ الرسالة"');
     expect(source).toContain('"أضف حتى ٥ خيارات"');
     expect(source).toContain('<span className="brand-version">2.0</span>');
-    expect(source).toContain('<div className="mobile-language-picker"><LanguageToggle /></div>');
+    expect(source).toContain('className="pc-language-switch" role="group"');
     expect(source).toContain('optionAr');
   });
 

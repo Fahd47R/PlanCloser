@@ -1,105 +1,31 @@
 import { useReducer } from "react";
+import { RotateCcw } from "lucide-react";
 import { getHomeWidgetRecommendation, homeWidgetReducer, HOME_WIDGET_INITIAL_STATE, HOME_WIDGET_OPTIONS } from "../home-widget-model";
+import { ActivityIcon, displayPrice } from "./mobile-plan-ui";
 import type { AvailabilityChoice } from "../decision-engine";
 
 type Props = { language: "en" | "ar"; onCreate: () => void };
+const labels = { en: { yes: "Yes", maybe: "If needed", no: "No" }, ar: { yes: "نعم", maybe: "عند الحاجة", no: "لا" } } as const;
+const names: Record<string, string> = { "park-walk": "نزهة في الحديقة", "mini-golf": "ميني غولف", dinner: "عشاء" };
 
-const answerLabels = {
-  en: { yes: "Yes", maybe: "Maybe", no: "No" },
-  ar: { yes: "نعم", maybe: "ربما", no: "لا" },
-} as const;
-
-export function HomeDecisionWidget({ language, onCreate }: Props) {
+export function HomeDecisionWidget({ language }: Props) {
   const ar = language === "ar";
   const [{ votes, budget }, dispatch] = useReducer(homeWidgetReducer, HOME_WIDGET_INITIAL_STATE);
   const recommendation = getHomeWidgetRecommendation(votes, budget);
-  const labels = answerLabels[language];
-  const budgetExcludedOption = recommendation.budgetExcludedOption;
-
-  function resetDemo() {
-    dispatch({ type: "reset" });
-  }
-
-  return (
-    <section className="home-decision-widget" dir={ar ? "rtl" : "ltr"} aria-labelledby="home-demo-title">
-      <div className="home-widget-heading">
-        <strong id="home-demo-title">⚡ {ar ? "جرّبها الآن" : "TRY IT LIVE"}</strong>
-        <span>{ar ? "أصوات تجريبية · ٣ من ٤" : "Sample votes · 3 of 4"}</span>
-      </div>
-      <p className="home-widget-context">{ar ? "غيّر التصويت أو الميزانية لتتغير التوصية. لن يُحفظ شيء." : "Change a vote or budget to see the recommendation update. Nothing is saved."}</p>
-
-      <div className="home-widget-options">
-        {HOME_WIDGET_OPTIONS.map((option) => {
-          const optionLabel = ar
-            ? option.id === "italian-bistro" ? "مطعم إيطالي" : option.id === "mini-golf" ? "ميني غولف" : "مطعم ستيك"
-            : option.label;
-          return (
-            <div className="home-widget-row" key={option.id}>
-              <span className="home-widget-place">
-                <strong>{optionLabel}</strong>
-                <small><bdi dir="ltr">~{option.cost} SAR</bdi></small>
-              </span>
-              <div className="home-widget-votes" role="group" aria-label={ar ? `التصويت على ${optionLabel}` : `${option.label} vote`}>
-                {(["yes", "maybe", "no"] as const).map((answer: AvailabilityChoice) => (
-                  <button
-                    key={answer}
-                    type="button"
-                    className={`home-vote-button ${votes[option.id] === answer ? `is-${answer}` : ""}`}
-                    aria-pressed={votes[option.id] === answer}
-                    onClick={() => dispatch({ type: "vote", optionId: option.id, choice: answer })}
-                  >
-                    {labels[answer]}
-                  </button>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <label className="home-widget-budget">
-        <span>
-          <strong>{ar ? "🔒 ميزانيتك الخاصة" : "🔒 Your PRIVATE budget"}</strong>
-          <bdi>{budget} SAR</bdi>
-        </span>
-        <input
-          aria-label={ar ? "ميزانيتك الخاصة" : "Your private budget"}
-          type="range"
-          min="0"
-          max="100"
-          step="5"
-          value={budget}
-          onChange={(event) => dispatch({ type: "budget", value: Number(event.target.value) })}
-        />
-        <small>{ar ? "مخفية عن الأصدقاء" : "Hidden from friends"}</small>
-      </label>
-
-      <div className={`home-widget-result ${recommendation.winner ? "has-winner" : "no-consensus"}`} role="status" aria-live="polite">
-        {recommendation.winner ? (
-          <>
-            <strong>🏆 {ar ? "التوصية الحالية:" : "Current recommendation:"} {ar ? recommendation.winner.option.id === "mini-golf" ? "ميني غولف" : recommendation.winner.option.id === "italian-bistro" ? "مطعم إيطالي" : "مطعم ستيك" : recommendation.winner.option.label} (<bdi dir="ltr">~{recommendation.winner.option.cost} SAR</bdi>)</strong>
-            <span>{budgetExcludedOption
-              ? ar
-                ? `${budgetExcludedOption.id === "mini-golf" ? "ميني غولف" : budgetExcludedOption.id === "steakhouse" ? "مطعم ستيك" : "مطعم إيطالي"} يتجاوز ميزانيتك؛ وهذه أفضل توصية متاحة.`
-                : `${budgetExcludedOption.label} exceeds your budget; this is the best available recommendation.`
-              : ar ? "أفضل توافق متاح من أصوات المثال." : "Best fit from the sample votes."}</span>
-          </>
-        ) : (
-          <>
-            <strong>⚠ {ar ? "لا يوجد توافق" : "No Consensus"}</strong>
-            <span>{ar ? recommendation.overBudget ? "كل الخيارات تتجاوز ميزانيتك." : "كل الخيارات محددة كغير مناسبة." : recommendation.overBudget ? "Every option exceeds your budget." : "Every option is marked unavailable."}</span>
-          </>
-        )}
-      </div>
-
-      <div className="home-widget-actions">
-        <button type="button" className="home-widget-reset" onClick={resetDemo}>
-          {ar ? "إعادة التجربة" : "Reset demo"}
-        </button>
-        <button type="button" className="home-widget-create" onClick={onCreate}>
-          {ar ? "ابدأ خطة حقيقية" : "Start a real plan"}
-        </button>
-      </div>
-    </section>
-  );
+  const winner = recommendation.winner?.option;
+  function resetDemo() { dispatch({ type: "reset" }); }
+  return <section className="home-decision-widget pc-home-demo" dir={ar ? "rtl" : "ltr"} aria-labelledby="home-demo-title">
+    <header className="pc-demo-heading"><h2 id="home-demo-title">{ar ? "جرّب مثالاً سريعاً" : "Try a quick example"}</h2><p>{ar ? "غيّر الإجابة أو الميزانية لترى الخيار المناسب." : "Change an answer or budget to see what fits."}</p></header>
+    <div className="pc-demo-options">
+      {HOME_WIDGET_OPTIONS.map(option => <div className="pc-demo-option" key={option.id}>
+        <div className="pc-demo-option-label"><ActivityIcon name={option.label} /><span><strong>{ar ? names[option.id] : option.label}</strong><small>{option.cost === 0 ? (ar ? "مجاني" : "Free") : "~" + displayPrice(option.cost, "SAR", ar)}</small></span></div>
+        <div className="pc-vote-choices" role="group" aria-label={(ar ? "التصويت على " + names[option.id] : option.label + " vote")}>
+          {(["yes", "maybe", "no"] as AvailabilityChoice[]).map(answer => <button key={answer} className="home-vote-button" type="button" data-choice={answer} aria-pressed={votes[option.id] === answer} onClick={() => dispatch({ type: "vote", optionId: option.id, choice: answer })}>{labels[language][answer]}</button>)}
+        </div>
+      </div>)}
+    </div>
+    <label className="pc-demo-budget"><span><strong>{ar ? "ميزانية المثال للفرد" : "Example budget per person"}</strong><bdi>{displayPrice(budget, "SAR", ar)}</bdi></span><input aria-label={ar ? "ميزانية المثال للفرد" : "Example budget per person"} type="range" min="0" max="200" step="5" value={budget} onChange={event => dispatch({ type: "budget", value: Number(event.target.value) })} /><span className="pc-range-labels" aria-hidden="true"><span>0</span><span>50</span><span>100</span><span>200</span></span></label>
+    <div className="pc-demo-result" role="status" aria-live="polite"><p>{ar ? "توصية المثال" : "Example recommendation"}</p>{winner ? <div><ActivityIcon name={winner.label} /><span><strong>{ar ? names[winner.id] : winner.label} · {winner.cost === 0 ? (ar ? "مجاني" : "Free") : "~" + displayPrice(winner.cost, "SAR", ar)}</strong><small>{ar ? "أقوى خيار مؤهل لك في هذا المثال." : "Your strongest eligible choice in this example."}</small></span></div> : <strong>{ar ? "لا يوجد خيار مناسب لإجاباتك وميزانيتك." : "No option fits your answers and budget."}</strong>}</div>
+    <div className="pc-demo-footer"><span>{ar ? "مثال توضيحي. لا يُحفظ شيء." : "Illustrative example. Nothing is saved."}</span><button className="home-widget-reset" type="button" onClick={resetDemo}><RotateCcw size={14} />{ar ? "إعادة التجربة" : "Reset demo"}</button></div>
+  </section>;
 }

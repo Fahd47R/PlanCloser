@@ -1,17 +1,16 @@
 import { decide, type AvailabilityChoice, type Option, type Response } from "./decision-engine";
 
 export const HOME_WIDGET_OPTIONS: Option[] = [
-  { id: "steakhouse", label: "Steakhouse", date: "Today", time: "7:00 PM", location: "", cost: 85, sortOrder: 0 },
-  { id: "mini-golf", label: "Mini Golf", date: "Today", time: "7:00 PM", location: "", cost: 60, sortOrder: 1 },
-  { id: "italian-bistro", label: "Italian Bistro", date: "Today", time: "7:00 PM", location: "", cost: 35, sortOrder: 2 },
+  { id: "park-walk", label: "Park walk", date: "Example", time: "7:00 PM", location: "", cost: 0, sortOrder: 0 },
+  { id: "mini-golf", label: "Mini golf", date: "Example", time: "6:00 PM", location: "", cost: 65, sortOrder: 1 },
+  { id: "dinner", label: "Dinner", date: "Example", time: "8:00 PM", location: "", cost: 100, sortOrder: 2 },
 ];
 
 export type HomeWidgetVotes = Record<string, AvailabilityChoice>;
-
 export const HOME_WIDGET_INITIAL_VOTES: HomeWidgetVotes = {
-  steakhouse: "no",
-  "mini-golf": "yes",
-  "italian-bistro": "maybe",
+  "park-walk": "yes",
+  "mini-golf": "maybe",
+  dinner: "no",
 };
 
 export const HOME_WIDGET_INITIAL_BUDGET = 75;
@@ -35,13 +34,11 @@ export function homeWidgetReducer(state: HomeWidgetState, action: HomeWidgetActi
   return { ...state, votes: { ...state.votes, [action.optionId]: action.choice } };
 }
 
-// Fictional fixture only. Its three private budgets and votes make Mini Golf
-// lead at 75 SAR; when the visitor's budget falls below its 60 SAR cost, the
-// same exact engine ranks Italian Bistro first.
+// Clearly labelled fictional demonstration only, held in memory and never submitted.
 const SAMPLE_FRIENDS: Response[] = [
-  { availability: { steakhouse: "no", "mini-golf": "yes", "italian-bistro": "maybe" }, budget: 100 },
-  { availability: { steakhouse: "no", "mini-golf": "maybe", "italian-bistro": "yes" }, budget: 80 },
-  { availability: { steakhouse: "no", "mini-golf": "yes", "italian-bistro": "maybe" }, budget: 70 },
+  { availability: { "park-walk": "yes", "mini-golf": "maybe", dinner: "no" }, budget: 100 },
+  { availability: { "park-walk": "yes", "mini-golf": "yes", dinner: "maybe" }, budget: 80 },
+  { availability: { "park-walk": "yes", "mini-golf": "maybe", dinner: "no" }, budget: 70 },
 ];
 
 export function getHomeWidgetRecommendation(votes: HomeWidgetVotes, budget: number) {

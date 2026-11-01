@@ -40,6 +40,7 @@ import {
 } from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
 import { HomeDecisionWidget } from "./components/home-decision-widget";
+import { HOME_WIDGET_OPTIONS } from "./home-widget-model";
 import { PlaceDiscovery } from "./components/place-discovery";
 import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
 import { ensureVerifiedOrganizerSession, requestOrganizerEmailRecovery } from "./organizer-auth";
@@ -48,6 +49,8 @@ import { buildIcs } from "../supabase/functions/_shared/ics";
 import "./styles.css";
 import "./account.css";
 import "./design-system.css";
+import "./mobile-redesign.css";
+import { MobileVotingForm, MobileConfirmedPlan } from "./components/mobile-plan-ui";
 
 type DemoOption = Option & { startsAt: Date };
 const DEMO_LOCATION = "The Garden Room";
@@ -247,15 +250,15 @@ async function guestResponse(
 function secureToken() {
   return `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
 }
-function formatDate(iso: string) {
-  return new Intl.DateTimeFormat(undefined, {
+function formatDate(iso: string, language?: Language) {
+  return new Intl.DateTimeFormat(language, {
     weekday: "short",
     month: "short",
     day: "numeric",
   }).format(new Date(iso));
 }
-function formatTime(iso: string) {
-  return new Intl.DateTimeFormat(undefined, {
+function formatTime(iso: string, language?: Language) {
+  return new Intl.DateTimeFormat(language, {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(iso));
@@ -896,7 +899,7 @@ function Nav({ onCreate }: { onCreate: () => void }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const mobilePanelRef = useRef<HTMLDivElement>(null);
-  const { language } = useLanguage();
+  const { language, setLanguage } = useLanguage();
   const ar = language === "ar";
   useEffect(() => {
     if (!supabase) return;
@@ -1056,7 +1059,7 @@ function Nav({ onCreate }: { onCreate: () => void }) {
       >
         {mobileOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
-      <div className="mobile-language-picker"><LanguageToggle /></div>
+      <div className="mobile-language-picker"><div className="pc-language-switch" role="group" aria-label={ar ? "اللغة" : "Language"}><button type="button" aria-pressed={!ar} onClick={() => setLanguage("en")}>EN</button><span aria-hidden="true">|</span><button type="button" aria-pressed={ar} onClick={() => setLanguage("ar")}>عربي</button></div></div>
       {mobileOpen && (
         <div
           ref={mobilePanelRef}
@@ -1129,29 +1132,26 @@ function Landing({
     <>
       <a className="skip-link" href="#main-content">{ar ? "انتقل إلى المحتوى" : "Skip to content"}</a>
       <Nav onCreate={onCreate} />
-      <main id="main-content" tabIndex={-1} className="landing">
+      <main id="main-content" tabIndex={-1} className="landing pc-redesign-landing">
         <section className="hero">
           <div className="hero-copy">
-            <Pill>
-              <UsersThree size={14} weight="bold" /> Decision clarity for every
-              group
-            </Pill>
             <h1>
-              {ar ? "توقف عن النقاش" : "Stop discussing"}
+              {ar ? "توقف عن النقاش." : "Stop discussing."}
               <br />
-              <em>{ar ? "واحصل على خطة مؤكدة" : "Get a confirmed plan"}</em>
+              <em><span className="pc-hero-prefix">{ar ? "واحصل على " : "Get a "}</span>{ar ? "خطة مؤكدة." : "confirmed plan."}</em>
             </h1>
             <p>
-              {ar ? "اقترح نشاطاً، واجمع التوافر والميزانية، وثبّت أفضل خيار تلقائياً." : "Propose an activity, collect availability and budget, and automatically lock the best option."}
+              {ar ? "أضف بضعة خيارات. شارك رابطاً واحداً. ودع أصدقاءك يصوّتون." : "Add a few options. Share one link. Let your friends vote."}
             </p>
             <div className="hero-actions">
               <button className="primary" onClick={onCreate}>
                 {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={16} />
               </button>
-              <button className="secondary" onClick={onDemo}>
-                {ar ? "جرّب العرض" : "Try the demo"} <ChevronRight size={16} />
+              <button className="secondary pc-demo-link" onClick={onDemo}>
+                {ar ? "اطّلع على نتيجة توضيحية" : "See an example result"} <ChevronRight size={16} />
               </button>
             </div>
+            <p className="pc-no-account">{ar ? "لا تحتاج إلى حساب للبدء." : "No account needed to start."}</p>
           </div>
           <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
           <div className="proof-row hero-proof-row">
@@ -1608,229 +1608,38 @@ function Create({
   );
 }
 function Guest({ onConfirmed }: { onConfirmed: () => void }) {
-  const [selected, setSelected] = useState<Record<string, boolean>>({
-    a: true,
-    b: false,
-    c: true,
-  });
+  const { language } = useLanguage();
+  const ar = language === "ar";
+  const [name, setName] = useState("");
+  const [budget, setBudget] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [selected, setSelected] = useState<Record<string, "yes" | "maybe" | "no">>({});
   const [submitted, setSubmitted] = useState(false);
-  if (submitted)
-    return (
-      <main className="guest-shell">
-        <div className="guest-card center">
-          <div className="success-icon">
-            <Check />
-          </div>
-          <Pill green>Response saved</Pill>
-          <h2>You’re all set.</h2>
-          <p>
-            Your response is private. Return to this link to check the result when voting closes.
-          </p>
-          <div className="response-success-actions">
-            <button className="primary full" onClick={() => go("/")}>
-              <House size={16} /> Go to PlanCloser home
-            </button>
-            <button className="secondary full" onClick={onConfirmed}>
-              Preview confirmed plan <ArrowRight size={16} />
-            </button>
-          </div>
-        </div>
-      </main>
-    );
-  return (
-    <main className="guest-shell">
-      <div className="guest-card">
-        <div className="guest-brand">
-          <span className="brand">
-            <BrandMark /> PlanCloser
-          </span>
-          <span>
-            <Timer size={15} /> Takes about 10 seconds
-          </span>
-        </div>
-        <Pill>Guest voting · Demo data</Pill>
-        <h2>Dinner at an Italian restaurant</h2>
-        <p className="muted">Help Alex find a time that works for everyone.</p>
-        <div className="guest-section">
-          <label>
-            Your name
-            <input placeholder="e.g. Maya Chen" />
-          </label>
-        </div>
-        <div className="guest-section">
-          <h4>Which options work for you?</h4>
-          {options.map((o) => (
-            <button
-              className={"vote-option " + (selected[o.id] ? "selected" : "")}
-              key={o.id}
-              onClick={() => setSelected((s) => ({ ...s, [o.id]: !s[o.id] }))}
-            >
-              <span className="check-box">
-                {selected[o.id] && <Check size={14} />}
-              </span>
-              <span>
-                <b>{o.date}</b>
-                <small>{o.location}</small>
-              </span>
-              <strong>{o.time}</strong>
-            </button>
-          ))}
-        </div>
-        <div className="guest-section">
-          <h4>What’s your comfortable budget per person?</h4>
-          <div className="budget-row">
-            {[25, 35, 50, 80].map((n) => (
-              <button key={n} className={n === 50 ? "chosen" : ""}>
-                ${n}
-              </button>
-            ))}
-          </div>
-          <p className="privacy">
-            <LockKeyhole size={16} />{" "}
-            <span>
-              <strong>Your budget stays private.</strong>
-              The organizer and other guests can’t see it.
-            </span>
-          </p>
-        </div>
-        <button className="primary full" onClick={() => setSubmitted(true)}>
-          Submit response <ArrowRight size={16} />
-        </button>
-        <p className="deadline">Voting closes Sunday, May 18 at 8:00 PM</p>
-      </div>
-    </main>
-  );
+  const [error, setError] = useState("");
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
+  const demoOptions = HOME_WIDGET_OPTIONS.slice(0, 2).map((option, index) => ({ id: option.id, name: ar ? (index === 0 ? "نزهة في الحديقة" : "ميني غولف") : option.label, date: formatDemoDate(nextLocalWeekday(index === 0 ? 5 : 6), language), time: formatDemoTime(withLocalTime(nextLocalWeekday(index === 0 ? 5 : 6), index === 0 ? "19:00" : "18:00"), language), location: "", cost: option.cost }));
+  if (submitted) return <><Nav onCreate={() => go("/create")} /><main className="pc-screen pc-demo-saved"><Pill green>{ar ? "اكتملت التجربة" : "Example complete"}</Pill><h1>{ar ? "هذا ما يبدو عليه حفظ الرد." : "That’s what saving a response looks like."}</h1><p>{ar ? "هذا مثال توضيحي فقط، ولم يُحفظ أو يُرسل أي رد." : "This is an illustrative example. No response was saved or sent."}</p><button className="pc-primary" onClick={onConfirmed}>{ar ? "شاهد نتيجة توضيحية" : "See an example result"}<ArrowRight size={20} /></button><button className="pc-text-action" onClick={() => setSubmitted(false)}>{ar ? "عدّل إجابات المثال" : "Edit example answers"}</button></main></>;
+  function submitExample() {
+    if (!name.trim()) return setError(ar ? "أدخل اسمك." : "Enter your name.");
+    if (budget === null || !Number.isFinite(budget) || budget < 0 || budget > 1000000) return setError(ar ? "أدخل ميزانية صالحة." : "Enter a valid private budget.");
+    if (demoOptions.some(option => !selected[option.id])) return setError(ar ? "أجب عن كل خيار." : "Choose an answer for every option.");
+    setError(""); setSubmitted(true);
+  }
+  return <><Nav onCreate={() => go("/create")} /><MobileVotingForm ar={ar} example title={ar ? "الجمعة مع الأصدقاء" : "Friday with friends"} options={demoOptions} currency="SAR" name={name} onName={setName} selected={selected} onChoice={(id, choice) => setSelected(value => ({ ...value, [id]: choice }))} budget={budget} onBudget={setBudget} budgetChoices={[35, 65, 100]} note={note} onNote={setNote} savedResponse={false} busy={false} error={error} errorNode={error && <p ref={errorRef} tabIndex={-1} role="alert" id="guest-error" className="form-error">{error}</p>} onSave={submitExample} /></>;
 }
 function Confirmed() {
   const { language } = useLanguage();
   const ar = language === "ar";
   const result = demoResult;
   const winner = result.winner;
-  const planTitle = ar ? "برانش الأحد" : winner.option.label;
+  const demoNamesAr: Record<string, string> = { a: "عشاء إيطالي", b: "نزهة على ضفة النهر", c: "ميني غولف" };
+  const planTitle = ar ? demoNamesAr[winner.option.id] : winner.option.label;
   const planLocation = ar ? "غرفة الحديقة" : winner.option.location;
   const planDate = formatDemoDate(winner.option.startsAt, language);
   const planTime = formatDemoTime(winner.option.startsAt, language);
-  const details =
-    planTitle + " — " + planDate + " · " + planTime + ", " + planLocation + ".";
-  return (
-    <>
-      <Nav onCreate={() => go("/create")} />
-      <main className="confirmed">
-        <div className="confirmed-left">
-          <Pill green>
-            <Check size={12} /> Voting closed automatically
-          </Pill>
-          <h1>
-            Decision made.
-            <br />
-            <em>Plan confirmed.</em>
-          </h1>
-          <p>
-            Based on availability and budget fit, we picked the best option that
-            works for the most people.
-          </p>
-          <div className="metric-row">
-            <div>
-              <b>{result.totalResponses}</b>
-              <span>Total responses</span>
-            </div>
-            <div>
-              <b>{Math.round((winner.fit / result.totalResponses) * 100)}%</b>
-              <span>{ar ? "أفضل توافق" : "Best match rate"}</span>
-              <small>
-                {winner.fit} {ar ? "من" : "of"} {result.totalResponses} {ar ? "أشخاص" : "people fit"}
-              </small>
-            </div>
-            <div>
-              <b>
-                {Math.round(
-                  (winner.budgetCompatible / result.totalResponses) * 100,
-                )}
-                %
-              </b>
-              <span>{ar ? "ضمن الميزانية" : "Within budget"}</span>
-              <small>
-                {winner.budgetCompatible} {ar ? "من" : "of"} {result.totalResponses} {ar ? "ضمن الميزانية" : "within budget"}
-              </small>
-            </div>
-          </div>
-          <div className="winner-note">
-            <Check size={19} />
-            <span>
-              <b>
-                {ar
-                  ? planDate + " · " + planTime + " يناسب معظم الأشخاص"
-                  : planDate + " · " + planTime + " works for the most people"}
-              </b>
-              <small>{winner.reason}</small>
-            </span>
-          </div>
-        </div>
-        <div className="confirmed-card">
-          <Pill>{ar ? "مثال توضيحي" : "Demo example"}</Pill>
-          <Pill green>Confirmed</Pill>
-          <div className="confirmed-title">
-            <div>
-              <h3>{planTitle}</h3>
-              <span>
-                {planDate} · {planTime} ·{" "}
-                {winner.option.cost} <bdi dir="ltr">SAR</bdi> ·{" "}
-                {result.totalResponses} {ar ? "أشخاص" : "people"}
-              </span>
-            </div>
-            <div className="photo food" />
-          </div>
-          <div className="why">
-            <Sparkles size={17} />
-            <span>
-              <b>Selected because it works for the most people</b>
-              <small>{winner.reason}</small>
-            </span>
-          </div>
-          <div className="card-actions">
-            <button
-              className="primary"
-              onClick={() =>
-                downloadDemoIcs(
-                  planTitle,
-                  planLocation,
-                  ar ? "خطة تجريبية مؤكدة" : "Confirmed sample plan",
-                )
-              }
-            >
-              <Download size={14} /> Add to calendar
-            </button>
-            <button className="secondary" onClick={() => copyText(details)}>
-              <Copy size={14} /> Copy details
-            </button>
-            <button className="secondary" onClick={() => shareText(details)}>
-              <Share2 size={14} /> Share final plan
-            </button>
-          </div>
-          <h4 className="other-title">Other options</h4>
-          {result.results.slice(1).map((r) => (
-            <div className="rejected" key={r.option.id}>
-              <div className="photo food" />
-              <span>
-                <b>
-                  {formatDemoDate(r.option.startsAt, language)} ·{" "}
-                  {formatDemoTime(r.option.startsAt, language)}
-                </b>
-                <small>
-                  {ar
-                    ? r.fit + " أشخاص يمكنهم الحضور"
-                    : r.fit + " people could attend"}
-                </small>
-              </span>
-              <strong>
-                {Math.round((r.fit / result.totalResponses) * 100)}%
-              </strong>
-            </div>
-          ))}
-        </div>
-      </main>
-    </>
-  );
+  const details = [planTitle, planDate + " · " + planTime, planLocation].filter(Boolean).join(" — ");
+  return <><Nav onCreate={() => go("/create")} /><MobileConfirmedPlan ar={ar} example option={{ name: planTitle, date: planDate, time: planTime, location: planLocation, cost: winner.option.cost }} currency="SAR" total={result.totalResponses} available={winner.available} onCalendar={() => downloadDemoIcs(planTitle, planLocation, ar ? "خطة توضيحية" : "Illustrative plan")} mapsUrl={planLocation ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(planLocation) : undefined} shareUrl={whatsappShareUrl(details)} onCopy={() => copyText(details)} alternatives={<ul className="pc-alternatives">{result.results.filter(r => r.option.id !== winner.option.id).map(r => <li key={r.option.id}><strong>{ar ? demoNamesAr[r.option.id] : r.option.label}</strong><span>{formatDemoDate(r.option.startsAt, language)} · {formatDemoTime(r.option.startsAt, language)}</span></li>)}</ul>} /></>;
 }
 type CreateOptionInput = {
   date: string;
@@ -2698,6 +2507,8 @@ function RealGuest({
 }
 
 function RealConfirmed({ publicToken }: { publicToken: string }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -2776,124 +2587,15 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
   const availabilityCount = Number.isFinite(winnerResult?.availability_count)
     ? winnerResult.availability_count
     : 0;
-  const hasBudgetAggregate =
-    total >= 3 && Number.isFinite(winnerResult?.budget_compatible_count);
   const winningOption = {
     label: winner.place_name || data.title,
-    date: formatDate(winner.starts_at),
-    time: formatTime(winner.starts_at),
+    date: formatDate(winner.starts_at, language),
+    time: formatTime(winner.starts_at, language),
     location: winner.location || data.default_location || "",
     cost: winner.estimated_cost_minor / 100,
   };
   const details = [data.title, winner.place_name && winner.place_name !== data.title ? winner.place_name : null, `${winningOption.date} · ${winningOption.time}`, winningOption.location || null].filter(Boolean).join(" — ");
-  return (
-    <>
-      <Nav onCreate={() => go("/create")} />
-      <main className="confirmed">
-        <div className="confirmed-left">
-          <Pill green>
-            <Check size={12} /> {isOrganizerOverride ? "Organizer override" : "Voting closed"}
-          </Pill>
-          <h1>
-            {isOrganizerOverride ? "Organizer choice." : "Decision made."}
-            <br />
-            <em>Plan confirmed.</em>
-          </h1>
-          <p>
-            {isOrganizerOverride
-              ? "The organizer selected this option manually. This is not a group-consensus result."
-              : "Based on availability and budget fit, PlanCloser selected the strongest eligible option. Individual budgets remain private."}
-          </p>
-          {isOrganizerOverride ? (
-            <div className="metric-row">
-              <div><b>{total}</b><span>Responses received</span></div>
-            </div>
-          ) : (
-            <div className="metric-row">
-              <div><b>{total}</b><span>Total responses</span></div>
-              <div>
-                <b>{total ? Math.round((availabilityCount / total) * 100) : 0}%</b>
-                <span>Available to attend</span>
-              </div>
-              <div>
-                <b>{hasBudgetAggregate ? `${Math.round(((winnerResult?.budget_compatible_count ?? 0) / total) * 100)}%` : "Private"}</b>
-                <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
-              </div>
-            </div>
-          )}
-          <div className="winner-note">
-            <Check size={19} />
-            <span>
-              <b>{isOrganizerOverride ? "Organizer-selected option" : `${winningOption.date} · ${winningOption.time} was selected by the decision rules`}</b>
-              <small>{isOrganizerOverride ? "The group did not vote this option into a consensus result." : `${availabilityCount} of ${total} respondents were available. Budget-derived fit details remain private.`}</small>
-            </span>
-          </div>
-        </div>
-        <div className="confirmed-card">
-          <Pill green>{isOrganizerOverride ? "Organizer override" : "Confirmed"}</Pill>
-          <div className="confirmed-title">
-            <div>
-              <h3>{winningOption.label}</h3>
-              <span>
-                {winningOption.date} · {winningOption.time} ·{" "}
-                {formatMoney(winningOption.cost, data.currency)} · {total} responses
-              </span>
-            </div>
-            <div className="photo plan-neutral" />
-          </div>
-          <div className="why">
-            <Sparkles size={17} />
-            <span>
-              <b>{isOrganizerOverride ? "Manually selected by the organizer" : "Selected by PlanCloser’s decision rules"}</b>
-              <small>{isOrganizerOverride ? "This override is recorded in plan history and is not represented as group consensus." : "The deterministic availability-and-budget rules were applied while individual budget signals stayed private."}</small>
-            </span>
-          </div>
-          <div className="card-actions">
-            <button
-              className="primary"
-              onClick={() => downloadRemoteIcs(publicToken, data.title)}
-            >
-              <Download size={14} /> Add to calendar
-            </button>
-            <button className="secondary" onClick={() => copyText(details)}>
-              <Copy size={14} /> Copy details
-            </button>
-            <button className="secondary" onClick={() => shareText(details)}>
-              <Share2 size={14} /> Share final plan
-            </button>
-          </div>
-          <h4 className="other-title">Other options</h4>
-          {(data.finalization?.results ?? [])
-            .filter((r: any) => r.option_id !== winner.id)
-            .map((r: any) => {
-              const o = data.options.find((x: any) => x.id === r.option_id);
-              return (
-                <div className="rejected" key={r.option_id}>
-                  <div className="photo plan-neutral" />
-                  <span>
-                    <b>
-                      {o
-                        ? `${formatDate(o.starts_at)} · ${formatTime(o.starts_at)}`
-                        : "Alternative option"}
-                    </b>
-                    <small>
-                      {isOrganizerOverride ? "Not selected by the organizer." : Number.isFinite(r.fit_count)
-                        ? `${r.fit_count} people could attend within budget`
-                        : `${r.availability_count ?? 0} people were available`}
-                    </small>
-                  </span>
-                  <strong>
-                    {isOrganizerOverride ? "—" : Number.isFinite(r.fit_count) && total
-                      ? `${Math.round((r.fit_count / total) * 100)}%`
-                      : "Private"}
-                  </strong>
-                </div>
-              );
-            })}
-        </div>
-      </main>
-    </>
-  );
+  return <><Nav onCreate={() => go("/create")} /><MobileConfirmedPlan ar={ar} option={{ name: winningOption.label, date: winningOption.date, time: winningOption.time, location: winningOption.location, cost: winningOption.cost }} currency={data.currency} organizerOverride={isOrganizerOverride} total={total} available={Number.isFinite(winnerResult?.availability_count) ? availabilityCount : undefined} onCalendar={() => downloadRemoteIcs(publicToken, data.title)} mapsUrl={winningOption.location ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(winningOption.location) : undefined} shareUrl={whatsappShareUrl(details + "\n" + window.location.origin + "/plan/" + publicToken + "/confirmed")} onCopy={() => copyText(details)} alternatives={<ul className="pc-alternatives">{(data.options ?? []).filter((option: any) => option.id !== winner.id).map((option: any) => <li key={option.id}><strong>{option.place_name || (ar ? "خيار آخر" : "Alternative option")}</strong><span>{formatDate(option.starts_at, language)} · {formatTime(option.starts_at, language)}</span>{option.location && <span>{option.location}</span>}</li>)}</ul>} /></>;
 }
 
 function RealGuestFlow({
@@ -2977,8 +2679,8 @@ function RealGuestFlow({
     plan?.options?.map((o: any) => ({
       id: o.id,
       name: o.place_name || "",
-      date: formatDate(o.starts_at),
-      time: formatTime(o.starts_at),
+      date: formatDate(o.starts_at, language),
+      time: formatTime(o.starts_at, language),
       location: o.location || plan.location || "",
       cost: o.estimated_cost_minor / 100,
     })) ?? [];
@@ -3112,127 +2814,7 @@ function RealGuestFlow({
         </div>
       </main>
     );
-  return (
-    <main className="guest-shell">
-      <div className="guest-card">
-        <Pill>Guest voting</Pill>
-        <h1>{plan.title}</h1>
-        <p className="muted">
-          {plan.description ||
-            "Help the host find a time that works for everyone."}
-        </p>
-        {hasResponse && !saved && (
-          <p className="edit-safety-note" role="status">
-            Your previous response was securely recognized on this device. You can update it while voting is open.
-          </p>
-        )}
-        <div className="guest-section">
-          <label>
-            Your name
-            <input
-              aria-invalid={Boolean(error && !name.trim()) || undefined}
-              aria-describedby={error && !name.trim() ? "guest-error" : undefined}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Maya Chen"
-              maxLength={120}
-              autoComplete="name"
-            />
-          </label>
-        </div>
-        <div className="guest-section">
-          <h2 id="availability-question">{ar ? "ما الخيارات التي تناسبك؟" : "Which options work for you?"}</h2>
-          <p className="field-hint">{hasResponse ? (ar ? "إجاباتك المحفوظة محددة. يمكنك تغييرها قبل إغلاق التصويت." : "Your saved answers are selected. You can change them before voting closes.") : (ar ? "اختر إجابة لكل خيار. لا توجد إجابات محددة مسبقاً." : "Choose an answer for each option. Nothing is selected in advance.")}</p>
-          <div role="group" aria-labelledby="availability-question" aria-describedby={error ? "guest-error" : undefined} aria-invalid={Boolean(error && guestOptions.some((option: { id: string }) => !selected[option.id])) || undefined}>
-          {guestOptions.map((o: any) => (
-            <div className="vote-option" key={o.id}>
-              <span><b>{o.name || o.date}</b><small>{o.name ? `${o.date} · ${o.time} · ` : ""}{o.location}</small></span>
-              <strong>{o.time}</strong>
-              <small className="option-estimate">{o.cost === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تكلفة تقديرية للفرد" : "Estimated per person"}: ${formatMoney(o.cost, plan.currency)}`}</small>
-              <div className="availability-choice" role="group" aria-label={`Availability for ${o.date} ${o.time}`}>
-                {(["yes", "maybe", "no"] as const).map((choice) => (
-                  <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
-                    {ar ? (choice === "yes" ? "نعم" : choice === "maybe" ? "عند الحاجة" : "لا") : (choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No")}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          </div>
-        </div>
-        <div className="guest-section">
-          <label>
-            Note for the organizer <small>Optional</small>
-            <span className="field-hint">Only the organizer can see this note.</span>
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="e.g. Arriving a little later" />
-          </label>
-        </div>
-        <div className="guest-section">
-          <h2>{ar ? "ما ميزانيتك للفرد؟" : "What’s your budget per person?"}</h2>
-          {hasResponse && budget === null && <p className="field-hint">Re-enter your private budget to update your response.</p>}
-          <div
-            className="budget-row"
-            role="group"
-            aria-label="Suggested budget amounts"
-          >
-            {budgetChoices.map((n) => (
-              <button
-                key={n}
-                type="button"
-                className={n === budget ? "chosen" : ""}
-                aria-pressed={n === budget}
-                onClick={() => setBudget(n)}
-              >
-                {formatMoney(n, plan.currency)}
-              </button>
-            ))}
-          </div>
-          <label className="custom-budget">
-            Or enter an exact amount ({plan.currency})
-            <input
-              type="number"
-              min="0"
-              max="1000000"
-              step="0.01"
-              aria-invalid={Boolean(error && (budget === null || !Number.isFinite(budget) || budget < 0 || budget > 1000000)) || undefined}
-              aria-describedby={error ? "guest-error" : undefined}
-              value={budget ?? ""}
-              onChange={(event) =>
-                setBudget(
-                  event.target.value === "" ? null : Number(event.target.value),
-                )
-              }
-              inputMode="decimal"
-            />
-          </label>
-          <p className="privacy">
-            <LockKeyhole size={14} /> Your budget is private. The organizer and
-            other guests can’t see it.
-          </p>
-        </div>
-        <PlanningTrustNote ar={ar} guest />
-        {error && (
-          <p id="guest-error" ref={errorRef} tabIndex={-1} role="alert" className="form-error">
-            {error}
-          </p>
-        )}
-        <button
-          className="primary full"
-          disabled={
-            busy ||
-            recoveryUnavailable
-          }
-          onClick={save}
-        >
-          {ar ? (busy ? "جارٍ الحفظ…" : hasResponse ? "تحديث الرد المحفوظ" : "إرسال الرد") : (busy ? "Saving…" : hasResponse ? "Replace saved response" : "Submit response")}{" "}
-          {!busy && <ArrowRight size={16} />}
-        </button>
-        <p className="deadline">
-          Voting closes {new Date(plan.closes_at).toLocaleString()}
-        </p>
-      </div>
-    </main>
-  );
+  return <><Nav onCreate={() => go("/create")} /><MobileVotingForm ar={ar} title={plan.title} description={plan.description || undefined} options={guestOptions} currency={plan.currency} name={name} onName={setName} selected={selected} onChoice={(id, choice) => setSelected(value => ({ ...value, [id]: choice }))} budget={budget} onBudget={setBudget} budgetChoices={budgetChoices} note={note} onNote={setNote} savedResponse={hasResponse} busy={busy} disabled={recoveryUnavailable} error={error} errorNode={error && <p id="guest-error" ref={errorRef} tabIndex={-1} role="alert" className="form-error">{error}</p>} deadline={new Date(plan.closes_at).toLocaleString(ar ? "ar" : "en")} onSave={save} /></>;
 }
 
 function RealConfirmedGuard({ publicToken }: { publicToken: string }) {
