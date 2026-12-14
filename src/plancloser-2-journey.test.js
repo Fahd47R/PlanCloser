@@ -19,7 +19,6 @@ describe("PlanCloser 2 integrated organizer journey contracts", () => {
     expect(source).toContain("optionInputs.length > 5");
     expect(source).toContain("Add between two and five options.");
     expect(source).toContain("~100+");
-    expect(source).toContain("Custom amount");
     expect(source).toContain("place_name: googlePlace ? null : item.placeName?.trim() || null");
     expect(source).toContain("place_provider: storedProvider");
     expect(source).toContain("place_provider_id: storedProvider ? item.placeProviderId || null : null");

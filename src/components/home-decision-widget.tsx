@@ -1,5 +1,6 @@
 import { useReducer } from "react";
 import { getHomeWidgetRecommendation, homeWidgetReducer, HOME_WIDGET_INITIAL_STATE, HOME_WIDGET_OPTIONS } from "../home-widget-model";
+import { defaultCurrencyForLanguage } from "../locale-currency";
 import type { AvailabilityChoice } from "../decision-engine";
 
 type Props = { language: "en" | "ar"; onCreate: () => void };
@@ -11,6 +12,7 @@ const answerLabels = {
 
 export function HomeDecisionWidget({ language, onCreate }: Props) {
   const ar = language === "ar";
+  const currency = defaultCurrencyForLanguage(language);
   const [{ votes, budget }, dispatch] = useReducer(homeWidgetReducer, HOME_WIDGET_INITIAL_STATE);
   const recommendation = getHomeWidgetRecommendation(votes, budget);
   const labels = answerLabels[language];
@@ -37,7 +39,7 @@ export function HomeDecisionWidget({ language, onCreate }: Props) {
             <div className="home-widget-row" key={option.id}>
               <span className="home-widget-place">
                 <strong>{optionLabel}</strong>
-                <small><bdi dir="ltr">~{option.cost} SAR</bdi></small>
+                <small className="font-mono-num"><bdi dir="ltr">~{option.cost} {currency}</bdi></small>
               </span>
               <div className="home-widget-votes" role="group" aria-label={ar ? `التصويت على ${optionLabel}` : `${option.label} vote`}>
                 {(["yes", "maybe", "no"] as const).map((answer: AvailabilityChoice) => (
@@ -60,7 +62,7 @@ export function HomeDecisionWidget({ language, onCreate }: Props) {
       <label className="home-widget-budget">
         <span>
           <strong>{ar ? "🔒 ميزانيتك الخاصة" : "🔒 Your PRIVATE budget"}</strong>
-          <bdi>{budget} SAR</bdi>
+          <bdi className="font-mono-num">{budget} {currency}</bdi>
         </span>
         <input
           aria-label={ar ? "ميزانيتك الخاصة" : "Your private budget"}
@@ -77,7 +79,7 @@ export function HomeDecisionWidget({ language, onCreate }: Props) {
       <div className={`home-widget-result ${recommendation.winner ? "has-winner" : "no-consensus"}`} role="status" aria-live="polite">
         {recommendation.winner ? (
           <>
-            <strong>🏆 {ar ? "التوصية الحالية:" : "Current recommendation:"} {ar ? recommendation.winner.option.id === "mini-golf" ? "ميني غولف" : recommendation.winner.option.id === "italian-bistro" ? "مطعم إيطالي" : "مطعم ستيك" : recommendation.winner.option.label} (<bdi dir="ltr">~{recommendation.winner.option.cost} SAR</bdi>)</strong>
+            <strong>🏆 {ar ? "التوصية الحالية:" : "Current recommendation:"} {ar ? recommendation.winner.option.id === "mini-golf" ? "ميني غولف" : recommendation.winner.option.id === "italian-bistro" ? "مطعم إيطالي" : "مطعم ستيك" : recommendation.winner.option.label} (<bdi className="font-mono-num" dir="ltr">~{recommendation.winner.option.cost} {currency}</bdi>)</strong>
             <span>{budgetExcludedOption
               ? ar
                 ? `${budgetExcludedOption.id === "mini-golf" ? "ميني غولف" : budgetExcludedOption.id === "steakhouse" ? "مطعم ستيك" : "مطعم إيطالي"} يتجاوز ميزانيتك؛ وهذه أفضل توصية متاحة.`

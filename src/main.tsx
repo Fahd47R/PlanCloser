@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Analytics } from "@vercel/analytics/react";
 import { TrustPages, PlanningTrustNote } from "./components/trust-pages";
@@ -44,7 +45,33 @@ import { PlaceDiscovery } from "./components/place-discovery";
 import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
 import { ensureVerifiedOrganizerSession, requestOrganizerEmailRecovery } from "./organizer-auth";
 import { buildPlanInviteMessage, buildPlanReminderMessage, whatsappShareUrl } from "./sharing";
-import { buildIcs } from "../supabase/functions/_shared/ics";
+import {
+  defaultCurrencyForLanguage,
+  getClientTimezone,
+  isSupportedCurrency,
+  SUPPORTED_CURRENCIES,
+} from "./locale-currency";
+import {
+  clearCreateDraft,
+  countFilledOptionalFields,
+  defaultCloseAtIso,
+  ensureFutureOption,
+  getFirstInvalidFieldId,
+  loadCreateDraft,
+  newOptionInput,
+  saveCreateDraft,
+  validateCreateStep1,
+  validateCreateStep2,
+  type CreateOptionInput,
+} from "./create-draft";
+import {
+  buildConfirmedPlanIcs,
+  createInteractiveDemoOptions,
+  DEMO_INITIAL_BUDGET,
+  DEMO_INITIAL_VOTES,
+  evaluateDemoPlan,
+  type DemoVotes,
+} from "./demo-model";
 import "./styles.css";
 import "./account.css";
 import "./design-system.css";
@@ -141,21 +168,37 @@ function showToast(message: string) {
   window.setTimeout(() => toast.classList.add("leaving"), 1700);
   window.setTimeout(() => toast.remove(), 2000);
 }
-async function copyText(value: string) {
+async function copyText(value: string, toastMessage = "Copied to clipboard") {
   try {
     await navigator.clipboard.writeText(value);
-    showToast("Copied to clipboard");
+    showToast(toastMessage);
   } catch {
     showToast("Copy failed — select the link manually");
   }
 }
-async function shareText(value: string) {
-  if (navigator.share) {
-    await navigator.share({ title: "PlanCloser plan", text: value }).then(
-      () => showToast("Shared successfully"),
-      () => undefined,
-    );
-  } else await copyText(value);
+async function shareToChat(value: string, title = "PlanCloser plan", ar = false) {
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, text: value });
+      showToast(ar ? "تمت المشاركة بنجاح" : "Shared successfully");
+      return;
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      // Non-abort error: fall through to WhatsApp / clipboard fallback.
+    }
+  }
+  try {
+    const popup = window.open(whatsappShareUrl(value), "_blank", "noopener,noreferrer");
+    if (popup) {
+      showToast(ar ? "تم فتح رابط المشاركة" : "Opened share chat");
+      return;
+    }
+  } catch {
+    // Popup blocked or unavailable: fall back to clipboard copy.
+  }
+  await copyText(value, ar ? "تم نسخ التفاصيل للمشاركة" : "Copied details to share");
 }
 function whatsappShare(value: string) {
   window.open(whatsappShareUrl(value), "_blank", "noopener,noreferrer");
@@ -183,26 +226,44 @@ function downloadCalendarFile(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function downloadDemoIcs(title: string, location: string, description: string) {
-  const winner = demoResult.winner;
-  const start = winner.option.startsAt;
+function downloadClientIcs(params: {
+  id: string;
+  title: string;
+  location: string;
+  description: string;
+  startsAt: Date | string;
+  confirmationUrl: string;
+  ar?: boolean;
+}) {
+  const start = params.startsAt instanceof Date ? params.startsAt : new Date(params.startsAt);
   const end = new Date(start.getTime() + 90 * 60 * 1000);
-  const calendar = buildIcs({
-    id: "demo-" + start.toISOString().replace(/[-:.]/g, ""),
-    title,
-    description,
-    location,
-    startsAt: start.toISOString(),
-    endsAt: end.toISOString(),
-    confirmationUrl: new URL("/demo", window.location.origin).href,
+  const calendar = buildConfirmedPlanIcs({
+    id: params.id,
+    title: params.title,
+    description: params.description,
+    location: params.location,
+    startsAt: start,
+    endsAt: end,
+    confirmationUrl: params.confirmationUrl,
   });
   downloadCalendarFile(
     new Blob([calendar], { type: "text/calendar;charset=utf-8" }),
-    safeCalendarFilename(winner.option.label),
+    safeCalendarFilename(params.title),
   );
-  showToast("Calendar file is ready");
+  showToast(params.ar ? "تم تجهيز ملف التقويم (.ics)" : "Calendar file (.ics) is ready");
 }
-async function downloadRemoteIcs(publicToken: string, title: string) {
+async function downloadRemoteIcs(
+  publicToken: string,
+  title: string,
+  fallback?: {
+    id: string;
+    location: string;
+    description: string;
+    startsAt: string | Date;
+    confirmationUrl: string;
+    ar?: boolean;
+  },
+) {
   try {
     const baseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
     const apiKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
@@ -216,9 +277,23 @@ async function downloadRemoteIcs(publicToken: string, title: string) {
     if (!response.ok) throw new Error("Calendar export is unavailable.");
     const blob = await response.blob();
     downloadCalendarFile(blob, safeCalendarFilename(title));
-    showToast("Calendar file is ready");
+    showToast(fallback?.ar ? "تم تجهيز ملف التقويم (.ics)" : "Calendar file is ready");
   } catch (e) {
-    alert(e instanceof Error ? e.message : "Calendar export failed.");
+    if (fallback) {
+      downloadClientIcs({
+        id: fallback.id,
+        title,
+        location: fallback.location,
+        description: fallback.description,
+        startsAt: fallback.startsAt,
+        confirmationUrl: fallback.confirmationUrl,
+        ar: fallback.ar,
+      });
+      return;
+    }
+    showToast(
+      e instanceof Error ? e.message : "Calendar export failed.",
+    );
   }
 }
 async function guestResponse(
@@ -309,7 +384,7 @@ function applyTheme(theme: Theme) {
   document.documentElement.style.colorScheme = theme;
   document
     .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    ?.setAttribute("content", theme === "dark" ? "#152831" : "#f8f7f2");
+    ?.setAttribute("content", theme === "dark" ? "#081215" : "#f8f7f2");
 }
 
 function useTheme() {
@@ -890,6 +965,25 @@ function ThemeToggle() {
     </button>
   );
 }
+function InstagramIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
 function Nav({ onCreate }: { onCreate: () => void }) {
   const [signedIn, setSignedIn] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -917,6 +1011,10 @@ function Nav({ onCreate }: { onCreate: () => void }) {
   useEffect(() => {
     if (!mobileOpen) return;
     const panel = mobilePanelRef.current;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMobileOpen(false);
@@ -938,6 +1036,8 @@ function Nav({ onCreate }: { onCreate: () => void }) {
       panel?.querySelector<HTMLElement>("a, button")?.focus(),
     );
     return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
     };
@@ -1057,49 +1157,133 @@ function Nav({ onCreate }: { onCreate: () => void }) {
         {mobileOpen ? <X size={22} /> : <Menu size={22} />}
       </button>
       <div className="mobile-language-picker"><LanguageToggle /></div>
-      {mobileOpen && (
-        <div
-          ref={mobilePanelRef}
-          id="mobile-primary-navigation"
-          className="mobile-nav-popover"
-          aria-label={ar ? "قائمة التنقل الرئيسية" : "Primary navigation"}
-        >
-          <ThemeToggle />
-          <a href="/how-it-works" onClick={() => setMobileOpen(false)}>
-              {ar ? "كيف يعمل" : "How it works"}
-          </a>
-          <a href="/features" onClick={() => setMobileOpen(false)}>
-              {ar ? "المزايا" : "Features"}
-          </a>
-          <a href="/blog" onClick={() => setMobileOpen(false)}>
-              {ar ? "المدونة" : "Blog"}
-          </a>
-          <a href="/demo" onClick={() => setMobileOpen(false)}>
-              {ar ? "تجربة" : "Demo"}
-          </a>
-          {signedIn ? (
-            <>
-              <a href="/app" onClick={() => setMobileOpen(false)}>
-                Dashboard
+      {mobileOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <div
+              className="mobile-drawer-backdrop"
+              aria-hidden="true"
+              onClick={() => {
+                setMobileOpen(false);
+                mobileToggleRef.current?.focus();
+              }}
+            />
+            <div
+              ref={mobilePanelRef}
+              id="mobile-primary-navigation"
+              className="mobile-nav-popover"
+              role="dialog"
+              aria-modal="true"
+              aria-label={ar ? "قائمة التنقل الرئيسية" : "Primary navigation"}
+            >
+              <div className="mobile-drawer-header">
+                <button
+                  type="button"
+                  className="brand"
+                  onClick={() => navTo("/")}
+                  aria-label={ar ? "الصفحة الرئيسية لـ PlanCloser" : "PlanCloser home"}
+                >
+                  <BrandMark /> PlanCloser <span className="brand-version">2.0</span>
+                </button>
+                <button
+                  type="button"
+                  className="mobile-drawer-close"
+                  aria-label={ar ? "إغلاق قائمة التنقل" : "Close navigation"}
+                  onClick={() => {
+                    setMobileOpen(false);
+                    mobileToggleRef.current?.focus();
+                  }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <ThemeToggle />
+              <a
+                href="/how-it-works"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navTo("/how-it-works");
+                }}
+              >
+                {ar ? "كيف يعمل" : "How it works"}
               </a>
-              <button onClick={logout}>Log out</button>
-            </>
-          ) : (
-            <a href="/login" onClick={() => setMobileOpen(false)}>
-                {ar ? "تسجيل الدخول" : "Log in"}
-            </a>
-          )}
-          <button
-            className="primary small"
-            onClick={() => {
-              setMobileOpen(false);
-              onCreate();
-            }}
-          >
-            {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={14} />
-          </button>
-        </div>
-      )}
+              <a
+                href="/features"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navTo("/features");
+                }}
+              >
+                {ar ? "المزايا" : "Features"}
+              </a>
+              <a
+                href="/blog"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navTo("/blog");
+                }}
+              >
+                {ar ? "المدونة" : "Blog"}
+              </a>
+              <a
+                href="/demo"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navTo("/demo");
+                }}
+              >
+                {ar ? "تجربة" : "Demo"}
+              </a>
+              {signedIn ? (
+                <>
+                  <a
+                    href="/app"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navTo("/app");
+                    }}
+                  >
+                    Dashboard
+                  </a>
+                  <button type="button" onClick={logout}>Log out</button>
+                </>
+              ) : (
+                <a
+                  href="/login"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navTo("/login");
+                  }}
+                >
+                  {ar ? "تسجيل الدخول" : "Log in"}
+                </a>
+              )}
+              <button
+                type="button"
+                className="primary small"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onCreate();
+                }}
+              >
+                {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={14} />
+              </button>
+              <div className="mobile-drawer-footer">
+                <a
+                  className="mobile-drawer-social"
+                  href="https://instagram.com/plancloserofficial"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <InstagramIcon size={17} />
+                  <bdi dir="ltr">@plancloserofficial</bdi>
+                </a>
+              </div>
+            </div>
+          </>,
+          document.body,
+        )}
     </nav>
   );
 }
@@ -1146,19 +1330,19 @@ function Landing({
             </p>
             <div className="hero-actions">
               <button className="primary" onClick={onCreate}>
-                {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={16} />
+                {ar ? "أنشئ خطة" : "Start a Plan"} <ArrowRight size={16} />
               </button>
-              <button className="secondary" onClick={onDemo}>
-                {ar ? "جرّب العرض" : "Try the demo"} <ChevronRight size={16} />
+              <button className="hero-secondary-link" type="button" onClick={onDemo}>
+                {ar ? "شاهد العرض المباشر" : "View live demo"} <ChevronRight size={16} />
               </button>
+            </div>
+            <div className="proof-row hero-proof-row">
+              <span><UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}</span>
+              <span><ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}</span>
+              <span><CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}</span>
             </div>
           </div>
           <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
-          <div className="proof-row hero-proof-row">
-            <span><UsersThree size={18} /> {ar ? "لا حسابات للضيوف" : "No accounts for guests"}</span>
-            <span><ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}</span>
-            <span><CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}</span>
-          </div>
         </section>
         <section className="quick-steps" aria-label="How PlanCloser works">
           <div>
@@ -1299,9 +1483,9 @@ function DecisionWhyWins() {
           {rows.map((row) => (
             <div className={`why-wins-row ${row.winner ? "is-winner" : ""}`} role="row" key={row.option}>
               <span role="cell">{ar ? row.optionAr : row.option}</span>
-              <span role="cell" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
-              <span role="cell" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
-              <strong role="cell" data-label={ar ? "كلاهما" : "Both"}>{ar ? `${formatCount(row.fit)} من ٤` : `${row.fit}/4`}</strong>
+              <span role="cell" className="font-mono-num" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
+              <span role="cell" className="font-mono-num" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
+              <strong role="cell" className="font-mono-num" data-label={ar ? "كلاهما" : "Both"}>{ar ? `${formatCount(row.fit)} من ٤` : `${row.fit}/4`}</strong>
             </div>
           ))}
         </div>
@@ -1701,204 +1885,395 @@ function Guest({ onConfirmed }: { onConfirmed: () => void }) {
     </main>
   );
 }
+function demoPhotoClass(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes("putt") || lower.includes("golf")) return "photo golf";
+  if (lower.includes("hike") || lower.includes("trail") || lower.includes("river") || lower.includes("walk")) return "photo hike";
+  return "photo food";
+}
 function Confirmed() {
   const { language } = useLanguage();
   const ar = language === "ar";
-  const result = demoResult;
-  const winner = result.winner;
-  const planTitle = ar ? "برانش الأحد" : winner.option.label;
-  const planLocation = ar ? "غرفة الحديقة" : winner.option.location;
-  const planDate = formatDemoDate(winner.option.startsAt, language);
-  const planTime = formatDemoTime(winner.option.startsAt, language);
-  const details =
-    planTitle + " — " + planDate + " · " + planTime + ", " + planLocation + ".";
+  const demoCurrency = defaultCurrencyForLanguage(language);
+  const demoOptions = useRef(createInteractiveDemoOptions()).current;
+  const [activeTab, setActiveTab] = useState<"confirmed" | "vote">(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("tab") === "vote"
+        ? "vote"
+        : "confirmed";
+    } catch {
+      return "confirmed";
+    }
+  });
+  const [votes, setVotes] = useState<DemoVotes>({ ...DEMO_INITIAL_VOTES });
+  const [budget, setBudget] = useState<number>(DEMO_INITIAL_BUDGET);
+
+  const evaluation = evaluateDemoPlan(demoOptions, votes, budget);
+  const winner = evaluation.winner;
+  const voteLabels = ar
+    ? ({ yes: "نعم", maybe: "ربما", no: "لا" } as const)
+    : ({ yes: "Yes", maybe: "Maybe", no: "No" } as const);
+
+  function resetDemoVotes() {
+    setVotes({ ...DEMO_INITIAL_VOTES });
+    setBudget(DEMO_INITIAL_BUDGET);
+  }
+
+  const winnerTitle = winner
+    ? ar
+      ? winner.option.labelAr
+      : winner.option.labelEn
+    : "";
+  const winnerLocation = winner
+    ? ar
+      ? winner.option.locationAr
+      : winner.option.locationEn
+    : "";
+  const winnerDate = winner ? formatDemoDate(winner.option.startsAt, language) : "";
+  const winnerTime = winner ? formatDemoTime(winner.option.startsAt, language) : "";
+  const winnerPrice = winner ? `~${winner.option.cost} ${demoCurrency}` : "";
+  const details = winner
+    ? `${winnerTitle} — ${winnerDate} · ${winnerTime} · ${winnerPrice} · ${winnerLocation}`
+    : "";
+
   return (
     <>
       <Nav onCreate={() => go("/create")} />
-      <main className="confirmed">
-        <div className="confirmed-left">
-          <Pill green>
-            <Check size={12} /> Voting closed automatically
-          </Pill>
-          <h1>
-            Decision made.
-            <br />
-            <em>Plan confirmed.</em>
-          </h1>
-          <p>
-            Based on availability and budget fit, we picked the best option that
-            works for the most people.
-          </p>
-          <div className="metric-row">
-            <div>
-              <b>{result.totalResponses}</b>
-              <span>Total responses</span>
-            </div>
-            <div>
-              <b>{Math.round((winner.fit / result.totalResponses) * 100)}%</b>
-              <span>{ar ? "أفضل توافق" : "Best match rate"}</span>
-              <small>
-                {winner.fit} {ar ? "من" : "of"} {result.totalResponses} {ar ? "أشخاص" : "people fit"}
-              </small>
-            </div>
-            <div>
-              <b>
-                {Math.round(
-                  (winner.budgetCompatible / result.totalResponses) * 100,
-                )}
-                %
-              </b>
-              <span>{ar ? "ضمن الميزانية" : "Within budget"}</span>
-              <small>
-                {winner.budgetCompatible} {ar ? "من" : "of"} {result.totalResponses} {ar ? "ضمن الميزانية" : "within budget"}
-              </small>
-            </div>
-          </div>
-          <div className="winner-note">
-            <Check size={19} />
-            <span>
-              <b>
-                {ar
-                  ? planDate + " · " + planTime + " يناسب معظم الأشخاص"
-                  : planDate + " · " + planTime + " works for the most people"}
-              </b>
-              <small>{winner.reason}</small>
-            </span>
-          </div>
+      <main className="confirmed-shell">
+        <div
+          className="demo-tab-bar"
+          role="tablist"
+          aria-label={ar ? "أوضاع العرض التفاعلي" : "Interactive demo views"}
+        >
+          <button
+            type="button"
+            role="tab"
+            id="demo-tab-confirmed"
+            aria-selected={activeTab === "confirmed"}
+            aria-controls="demo-panel-confirmed"
+            className={`demo-tab-btn${activeTab === "confirmed" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("confirmed")}
+          >
+            {ar ? "النتيجة المؤكدة" : "Confirmed result"}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="demo-tab-vote"
+            aria-selected={activeTab === "vote"}
+            aria-controls="demo-panel-vote"
+            className={`demo-tab-btn${activeTab === "vote" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("vote")}
+          >
+            {ar ? "جرّب التصويت كضيف" : "Try voting as a guest"}
+          </button>
         </div>
-        <div className="confirmed-card">
-          <Pill>{ar ? "مثال توضيحي" : "Demo example"}</Pill>
-          <Pill green>Confirmed</Pill>
-          <div className="confirmed-title">
-            <div>
-              <h3>{planTitle}</h3>
-              <span>
-                {planDate} · {planTime} ·{" "}
-                {winner.option.cost} <bdi dir="ltr">SAR</bdi> ·{" "}
-                {result.totalResponses} {ar ? "أشخاص" : "people"}
-              </span>
-            </div>
-            <div className="photo food" />
-          </div>
-          <div className="why">
-            <Sparkles size={17} />
-            <span>
-              <b>Selected because it works for the most people</b>
-              <small>{winner.reason}</small>
-            </span>
-          </div>
-          <div className="card-actions">
-            <button
-              className="primary"
-              onClick={() =>
-                downloadDemoIcs(
-                  planTitle,
-                  planLocation,
-                  ar ? "خطة تجريبية مؤكدة" : "Confirmed sample plan",
-                )
-              }
-            >
-              <Download size={14} /> Add to calendar
-            </button>
-            <button className="secondary" onClick={() => copyText(details)}>
-              <Copy size={14} /> Copy details
-            </button>
-            <button className="secondary" onClick={() => shareText(details)}>
-              <Share2 size={14} /> Share final plan
-            </button>
-          </div>
-          <h4 className="other-title">Other options</h4>
-          {result.results.slice(1).map((r) => (
-            <div className="rejected" key={r.option.id}>
-              <div className="photo food" />
-              <span>
-                <b>
-                  {formatDemoDate(r.option.startsAt, language)} ·{" "}
-                  {formatDemoTime(r.option.startsAt, language)}
-                </b>
-                <small>
+
+        <section className="confirmed">
+          <div className="confirmed-left">
+            {activeTab === "confirmed" ? (
+              <div
+                id="demo-panel-confirmed"
+                role="tabpanel"
+                aria-labelledby="demo-tab-confirmed"
+              >
+                <Pill green>
+                  {ar ? "أُغلق التصويت تلقائياً" : "Voting closed automatically"}
+                </Pill>
+                <h1>
+                  {ar ? "تم اتخاذ القرار." : "Decision made."}
+                  <br />
+                  <em>{ar ? "الخطة مؤكدة." : "Plan confirmed."}</em>
+                </h1>
+                <p>
                   {ar
-                    ? r.fit + " أشخاص يمكنهم الحضور"
-                    : r.fit + " people could attend"}
-                </small>
-              </span>
-              <strong>
-                {Math.round((r.fit / result.totalResponses) * 100)}%
-              </strong>
+                    ? "بناءً على التوافر وتوافق الميزانية الخاصة، اخترنا الخيار الأنسب لأكبر عدد من الأصدقاء."
+                    : "Based on availability and private budget fit, we picked the strongest option that works for the most people."}
+                </p>
+              </div>
+            ) : (
+              <div
+                id="demo-panel-vote"
+                role="tabpanel"
+                aria-labelledby="demo-tab-vote"
+                className="demo-guest-panel"
+              >
+                <div className="demo-guest-head">
+                  <Pill>{ar ? "تصويت تفاعلي تجريبي" : "Live guest sandbox"}</Pill>
+                  <button
+                    type="button"
+                    className="text-btn demo-reset-link"
+                    onClick={resetDemoVotes}
+                  >
+                    {ar ? "إعادة الضبط" : "Reset"}
+                  </button>
+                </div>
+                <h2>{ar ? "غيّر تصويتك وميزانيتك" : "Toggle votes & budget"}</h2>
+                <p className="muted">
+                  {ar
+                    ? "شاهد النتيجة والمؤشرات تتحدث فوراً مع كل تعديل."
+                    : "Watch the winner and KPIs recalculate live as you vote."}
+                </p>
+                <div className="demo-vote-list">
+                  {demoOptions.map((option) => {
+                    const label = ar ? option.labelAr : option.labelEn;
+                    return (
+                      <div className="home-widget-row demo-vote-row" key={option.id}>
+                        <span className="home-widget-place">
+                          <strong>{label}</strong>
+                          <small className="font-mono-num">
+                            <bdi dir="ltr">
+                              ~{option.cost} {demoCurrency}
+                            </bdi>
+                          </small>
+                        </span>
+                        <div
+                          className="home-widget-votes"
+                          role="group"
+                          aria-label={ar ? `التصويت على ${label}` : `${label} vote`}
+                        >
+                          {(["yes", "maybe", "no"] as const).map((choice) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              className={`home-vote-button ${votes[option.id] === choice ? `is-${choice}` : ""}`}
+                              aria-pressed={votes[option.id] === choice}
+                              onClick={() =>
+                                setVotes((prev) => ({ ...prev, [option.id]: choice }))
+                              }
+                            >
+                              {voteLabels[choice]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <label className="home-widget-budget demo-budget-control">
+                  <span>
+                    <strong>
+                      <LockKeyhole size={14} />{" "}
+                      {ar ? "ميزانيتك الخاصة" : "Your private budget"}
+                    </strong>
+                    <bdi className="font-mono-num" dir="ltr">
+                      {budget} {demoCurrency}
+                    </bdi>
+                  </span>
+                  <input
+                    aria-label={ar ? "ميزانيتك الخاصة" : "Your private budget"}
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={budget}
+                    onChange={(event) => setBudget(Number(event.target.value))}
+                  />
+                  <small className="demo-budget-reassurance">
+                    {ar
+                      ? "تبقى ميزانيتك مخفية تماماً عن المجموعة."
+                      : "Your budget stays hidden from the group."}
+                  </small>
+                </label>
+              </div>
+            )}
+
+            <div className="metric-row" aria-live="polite">
+              <div>
+                <b className="font-mono-num">{evaluation.totalResponses}</b>
+                <span>{ar ? "الردود" : "Responses"}</span>
+              </div>
+              <div>
+                <b className="font-mono-num">{evaluation.bestMatchPercent}%</b>
+                <span>{ar ? "أفضل توافق" : "Best match"}</span>
+              </div>
+              <div>
+                <b className="font-mono-num">{evaluation.inBudgetPercent}%</b>
+                <span>{ar ? "ضمن الميزانية" : "In budget"}</span>
+              </div>
             </div>
-          ))}
-        </div>
+          </div>
+
+          <div className="confirmed-card" aria-live="polite">
+            {evaluation.status === "CONFIRMED" && winner ? (
+              <>
+                <div className="confirmed-badges">
+                  <Pill>{ar ? "مثال تفاعلي" : "Interactive demo"}</Pill>
+                  <Pill green>{ar ? "مؤكدة" : "Confirmed"}</Pill>
+                </div>
+                <div className="confirmed-title">
+                  <div>
+                    <h3>{winnerTitle}</h3>
+                    <span>
+                      {winnerDate} · {winnerTime} ·{" "}
+                      <bdi className="font-mono-num" dir="ltr">
+                        ~{winner.option.cost} {demoCurrency}
+                      </bdi>{" "}
+                      ·{" "}
+                      <span className="font-mono-num">
+                        {evaluation.totalResponses}
+                      </span>{" "}
+                      {ar ? "أشخاص" : "people"}
+                    </span>
+                  </div>
+                  <div className={winner.option.photoClass} />
+                </div>
+                <div className="why">
+                  <Sparkles size={17} />
+                  <span>
+                    <b>
+                      {ar
+                        ? "اختيرت لأنها تناسب أكبر عدد من الأصدقاء"
+                        : "Selected because it works for the most people"}
+                    </b>
+                    <small>
+                      {ar
+                        ? `${winner.fitCount} من ${evaluation.totalResponses} متاحون وضمن الميزانية (تُحسم التعادلات بأعلى نعم ثم السعر الأقل).`
+                        : `${winner.fitCount} of ${evaluation.totalResponses} respondents are available and within budget (ties break by highest Yes count, then lowest price).`}
+                    </small>
+                  </span>
+                </div>
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() =>
+                      downloadClientIcs({
+                        id: `demo-${winner.option.id}-${winner.option.startsAt.toISOString().replace(/[-:.]/g, "")}`,
+                        title: winnerTitle,
+                        location: winnerLocation,
+                        description: ar
+                          ? `خطة تجريبية مؤكدة (${winnerPrice})`
+                          : `Confirmed sample plan (${winnerPrice})`,
+                        startsAt: winner.option.startsAt,
+                        confirmationUrl: new URL("/demo", window.location.origin).href,
+                        ar,
+                      })
+                    }
+                  >
+                    <Download size={14} /> {ar ? "أضف للتقويم" : "Add to calendar"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      copyText(
+                        details,
+                        ar ? "تم نسخ تفاصيل الخطة" : "Plan details copied",
+                      )
+                    }
+                  >
+                    <Copy size={14} /> {ar ? "نسخ التفاصيل" : "Copy details"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => shareToChat(details, winnerTitle, ar)}
+                  >
+                    <Share2 size={14} /> {ar ? "مشاركة في الدردشة" : "Share to chat"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="demo-no-budget-card" role="status">
+                <Pill>
+                  {evaluation.status === "NO_BUDGET_MATCH"
+                    ? ar
+                      ? "لا يوجد توافق للميزانية"
+                      : "No budget match"
+                    : ar
+                      ? "لا يوجد توافق"
+                      : "No consensus"}
+                </Pill>
+                <h3>
+                  {evaluation.status === "NO_BUDGET_MATCH"
+                    ? ar
+                      ? "لا يوجد خيار ضمن ميزانيتك الحالية"
+                      : "No option fits your current budget"
+                    : ar
+                      ? "كل الخيارات المتاحة محددة بـ لا"
+                      : "Every affordable option is marked No"}
+                </h3>
+                <p className="muted">
+                  {evaluation.status === "NO_BUDGET_MATCH"
+                    ? ar
+                      ? `ميزانيتك الخاصة (${budget} ${demoCurrency}) أقل من جميع الخيارات المدفوعة. لا يختار PlanCloser أبداً خياراً يتجاوز الميزانية.`
+                      : `Your private budget (${budget} ${demoCurrency}) is below every paid option. PlanCloser never crowns an over-budget option.`
+                    : ar
+                      ? "جرّب تعديل أحد اختياراتك إلى نعم أو ربما لإيجاد أفضل توافق."
+                      : "Switch an affordable option to Yes or Maybe to see the best group fit."}
+                </p>
+                <button
+                  type="button"
+                  className="secondary demo-reset-btn"
+                  onClick={resetDemoVotes}
+                >
+                  {ar ? "إعادة ضبط العرض التجريبي" : "Reset demo"}
+                </button>
+              </div>
+            )}
+
+            <h4 className="other-title">{ar ? "الخيارات الأخرى" : "Other options"}</h4>
+            {evaluation.runnerUps.map((r) => {
+              const optionName = ar ? r.option.labelAr : r.option.labelEn;
+              return (
+                <div className="rejected runner-up-item" key={r.option.id}>
+                  <div className={r.option.photoClass} />
+                  <span className="runner-up-copy">
+                    <b>{optionName}</b>
+                    <small>
+                      {formatDemoDate(r.option.startsAt, language)} ·{" "}
+                      {formatDemoTime(r.option.startsAt, language)} ·{" "}
+                      <bdi className="font-mono-num" dir="ltr">
+                        ~{r.option.cost} {demoCurrency}
+                      </bdi>
+                    </small>
+                    <small>
+                      {ar
+                        ? `${r.fitCount} من ${evaluation.totalResponses} مناسب لهم`
+                        : `${r.fitCount} of ${evaluation.totalResponses} fit`}
+                    </small>
+                  </span>
+                  <strong className="runner-up-score font-mono-num">
+                    {r.fitPercent}%
+                  </strong>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="demo-conversion-banner" aria-labelledby="demo-cta-title">
+          <div>
+            <h2 id="demo-cta-title">
+              {ar ? "جاهز لبناء خطتك الخاصة؟" : "Ready to build your own plan?"}
+            </h2>
+            <p>
+              {ar
+                ? "أضف ٢ إلى ٥ خيارات في أقل من دقيقة وشارك رابطاً واحداً في دردشة المجموعة."
+                : "Add 2–5 options in under a minute and drop one link in the group chat."}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="primary demo-conversion-cta"
+            onClick={() => go("/create")}
+          >
+            {ar ? "أنشئ خطة" : "Start a Plan"} <ArrowRight size={16} />
+          </button>
+        </section>
       </main>
+      <Footer />
     </>
   );
 }
-type CreateOptionInput = {
-  date: string;
-  time: string;
-  location: string;
-  cost: string;
-  placeName?: string;
-  placeCategory?: string;
-  placeProvider?: string;
-  placeProviderId?: string;
-  placeLatitude?: number | null;
-  placeLongitude?: number | null;
-  placePriceLevel?: string;
-};
-type CreateDraft = {
-  step?: number;
-  title: string;
-  description: string;
-  location: string;
-  discoveryCity: string;
-  currency: string;
-  expectedParticipants: string;
-  closeAt: string;
-  optionInputs: CreateOptionInput[];
-};
-const CREATE_DRAFT_KEY = "plancloser:create-draft:v2";
-function newOptionInput(index: number): CreateOptionInput {
-  const date = new Date(Date.now() + (7 + index) * 86400000);
-  date.setHours(index % 2 ? 19 : 18, 0, 0, 0);
-  return {
-    date: date.toISOString().slice(0, 10),
-    time: `${String(date.getHours()).padStart(2, "0")}:00`,
-    location: "",
-    cost: "",
-  };
-}
-function loadCreateDraft(): CreateDraft | null {
-  try {
-    const value = sessionStorage.getItem(CREATE_DRAFT_KEY);
-    if (!value) return null;
-    const parsed = JSON.parse(value) as Partial<CreateDraft>;
-    if (!Array.isArray(parsed.optionInputs)) return null;
-    return {
-      step: Number.isInteger(parsed.step) && Number(parsed.step) >= 1 && Number(parsed.step) <= 4 ? parsed.step : 1,
-      title: typeof parsed.title === "string" ? parsed.title : "",
-      description:
-        typeof parsed.description === "string" ? parsed.description : "",
-      location: typeof parsed.location === "string" ? parsed.location : "",
-      discoveryCity: typeof parsed.discoveryCity === "string" ? parsed.discoveryCity : "Madinah",
-      currency:
-        typeof parsed.currency === "string" ? parsed.currency : "SAR",
-      expectedParticipants:
-        typeof parsed.expectedParticipants === "string"
-          ? parsed.expectedParticipants
-          : "",
-      closeAt: typeof parsed.closeAt === "string" ? parsed.closeAt : "",
-      optionInputs: parsed.optionInputs.slice(0, 5).map((item, index) => ({
-        ...newOptionInput(index),
-        ...(item && typeof item === "object" ? item : {}),
-        ...(item && typeof item === "object" && item.placeProvider === "google"
-          ? { placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
-          : {}),
-      })),
-    };
-  } catch {
-    return null;
-  }
-}
+const STARTER_CHIPS = [
+  { id: "dinner", en: "Dinner", ar: "عشاء", cost: "45" },
+  { id: "coffee", en: "Coffee", ar: "قهوة", cost: "20" },
+  { id: "bowling", en: "Bowling", ar: "بولينج", cost: "35" },
+  { id: "movie", en: "Movie", ar: "سينما", cost: "25" },
+] as const;
+
 function RealCreate({
   onBack,
   onPublished,
@@ -1908,28 +2283,52 @@ function RealCreate({
 }) {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const defaultTitle = ar ? "طلعة نهاية الأسبوع" : "Weekend Hangout";
   const initialDraft = useRef(loadCreateDraft()).current;
+  const initialCloseAtRef = useRef(defaultCloseAtIso());
   const [step, setStep] = useState(initialDraft?.step ?? 1);
   const [title, setTitle] = useState(initialDraft?.title ?? "");
-  const [description, setDescription] = useState(
-    initialDraft?.description ?? "",
-  );
+  const [description, setDescription] = useState(initialDraft?.description ?? "");
   const [location, setLocation] = useState(initialDraft?.location ?? "");
   const [discoveryCity, setDiscoveryCity] = useState(initialDraft?.discoveryCity ?? "Madinah");
-  const [currency, setCurrency] = useState(initialDraft?.currency ?? "SAR");
+  const [currency, setCurrency] = useState<string>(
+    initialDraft?.currency && isSupportedCurrency(initialDraft.currency)
+      ? initialDraft.currency
+      : defaultCurrencyForLanguage(language),
+  );
+  const [currencyTouched, setCurrencyTouched] = useState(
+    Boolean(initialDraft?.currency && isSupportedCurrency(initialDraft.currency)),
+  );
   const [expectedParticipants, setExpectedParticipants] = useState(
-    initialDraft?.expectedParticipants ?? "",
+    initialDraft?.expectedParticipants?.trim() ? initialDraft.expectedParticipants : "8",
   );
   const [closeAt, setCloseAt] = useState(() => {
-    if (initialDraft?.closeAt) return initialDraft.closeAt;
-    const d = new Date(Date.now() + 3 * 86400000);
-    return `${d.toISOString().slice(0, 10)}T20:00`;
+    if (initialDraft?.closeAt) {
+      const parsed = new Date(initialDraft.closeAt);
+      if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > Date.now() + 600000) {
+        return initialDraft.closeAt;
+      }
+    }
+    return initialCloseAtRef.current;
   });
+  const [optionDatesTouched, setOptionDatesTouched] = useState(
+    Boolean(initialDraft?.optionDatesTouched),
+  );
   const [optionInputs, setOptionInputs] = useState<CreateOptionInput[]>(() =>
     initialDraft?.optionInputs?.length && initialDraft.optionInputs.length >= 2
       ? initialDraft.optionInputs
-      : [newOptionInput(0), newOptionInput(1), newOptionInput(2)],
+      : [newOptionInput(0), newOptionInput(1)],
   );
+  const [publishedPlan, setPublishedPlan] = useState<{ id: string; token: string } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Sync default currency strictly with EN (USD) / AR (SAR) only if user hasn't picked one manually
+  useEffect(() => {
+    if (!currencyTouched) {
+      setCurrency(defaultCurrencyForLanguage(language));
+    }
+  }, [language, currencyTouched]);
+
   useEffect(() => {
     const savedGooglePlaces = initialDraft?.optionInputs?.filter((item) => item.placeProvider === "google" && item.placeProviderId) ?? [];
     if (!savedGooglePlaces.length) return;
@@ -1953,69 +2352,189 @@ function RealCreate({
     });
     return () => { active = false; };
   }, [initialDraft]);
+
   const [error, setError] = useState("");
-  const [invalidField, setInvalidField] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const errorRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
-  function invalid(field: string, message: string): never { setInvalidField(field); throw new Error(message); }
-  function fieldProps(field: string) { return { id: field, "aria-invalid": invalidField === field || undefined, "aria-describedby": invalidField === field ? "create-error" : undefined }; }
-  const [busy, setBusy] = useState(false);
+  const optionalDetailsRef = useRef<HTMLDetailsElement>(null);
+  const chipsRowRef = useRef<HTMLDivElement>(null);
+  const [chipsOverflow, setChipsOverflow] = useState(false);
+
   useEffect(() => {
-    sessionStorage.setItem(
-      CREATE_DRAFT_KEY,
-      JSON.stringify({
-        step,
-        title,
-        description,
-        location,
-        discoveryCity,
-        currency,
-        expectedParticipants,
-        closeAt,
-        optionInputs: optionInputs.map((item) => item.placeProvider === "google"
-          ? { ...item, placeName: undefined, placeLatitude: null, placeLongitude: null, placePriceLevel: undefined }
-          : item),
-      } satisfies CreateDraft),
-    );
-  }, [
-    step,
-    title,
-    description,
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  useEffect(() => {
+    const el = chipsRowRef.current;
+    if (!el) return;
+    const check = () => {
+      setChipsOverflow(el.scrollWidth > el.clientWidth + 2);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [language, step]);
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function fieldProps(field: string) {
+    const hasError = Boolean(fieldErrors[field]);
+    return {
+      id: field,
+      "aria-invalid": hasError || undefined,
+      "aria-describedby": hasError ? `${field}-error` : undefined,
+    };
+  }
+
+  function focusFirstInvalid(errors: Record<string, string>, openOptionalIfStep2 = false) {
+    const firstId = getFirstInvalidFieldId(errors, optionInputs.length);
+    if (!firstId) return;
+    if (
+      openOptionalIfStep2 &&
+      (firstId === "voting-deadline" ||
+        firstId === "guest-limit" ||
+        firstId.endsWith("-date") ||
+        firstId.endsWith("-time")) &&
+      optionalDetailsRef.current
+    ) {
+      optionalDetailsRef.current.open = true;
+    }
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(firstId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.focus();
+      }
+    });
+  }
+
+  const [busy, setBusy] = useState(false);
+
+  const buildCurrentDraft = useCallback(
+    () => ({
+      step,
+      title,
+      description,
+      location,
+      discoveryCity,
+      currency: currencyTouched ? currency : "",
+      expectedParticipants,
+      closeAt,
+      optionDatesTouched,
+      optionInputs,
+    }),
+    [
+      step,
+      title,
+      description,
+      location,
+      discoveryCity,
+      currency,
+      currencyTouched,
+      expectedParticipants,
+      closeAt,
+      optionDatesTouched,
+      optionInputs,
+    ],
+  );
+
+  useEffect(() => {
+    if (publishedPlan) return;
+    saveCreateDraft(buildCurrentDraft());
+  }, [publishedPlan, buildCurrentDraft]);
+
+  function saveAndExit() {
+    saveCreateDraft(buildCurrentDraft());
+    onBack();
+  }
+
+  const showMadinahDiscovery = currency === "SAR" || ar;
+  const filledOptionalCount = countFilledOptionalFields({
     location,
-    discoveryCity,
-    currency,
+    description,
     expectedParticipants,
     closeAt,
-    optionInputs,
-  ]);
+    initialCloseAt: initialCloseAtRef.current,
+    optionDatesTouched,
+  });
+
   function updateOption(
     index: number,
-    key: "date" | "time" | "location" | "cost",
+    key: "date" | "time" | "location" | "cost" | "placeName",
     value: string,
   ) {
+    if (key === "placeName") clearFieldError(`option-${index}-name`);
+    if (key === "cost") clearFieldError(`option-${index}-cost`);
+    if (key === "date") {
+      clearFieldError(`option-${index}-date`);
+      setOptionDatesTouched(true);
+    }
+    if (key === "time") {
+      clearFieldError(`option-${index}-time`);
+      setOptionDatesTouched(true);
+    }
     setOptionInputs((current) =>
       current.map((item, i) =>
         i === index ? { ...item, [key]: value } : item,
       ),
     );
   }
-  function validateDetails() {
-    const expected = Number(expectedParticipants);
-    if (!title.trim()) invalid("activity-title", ar ? "أدخل اسم النشاط." : "Add an activity name.");
-    if (title.trim().length > 200)
-      invalid("activity-title", ar ? "يجب ألا يتجاوز اسم النشاط ٢٠٠ حرف." : "Keep the activity name under 200 characters.");
-    if (!Number.isInteger(expected) || expected < 2 || expected > 500)
-      invalid("guest-limit", ar ? "أدخل حداً للردود بين ٢ و٥٠٠." : "Enter an expected group size between 2 and 500.");
+
+  function applyStarterChip(label: string, cost: string) {
+    setError("");
+    setOptionInputs((current) => {
+      const emptyIdx = current.findIndex((item) => !(item.placeName?.trim() || item.location.trim()));
+      if (emptyIdx >= 0) {
+        clearFieldError(`option-${emptyIdx}-name`);
+        clearFieldError(`option-${emptyIdx}-cost`);
+        return current.map((item, i) =>
+          i === emptyIdx
+            ? ensureFutureOption({ ...item, placeName: label, cost: item.cost.trim() || cost }, i)
+            : item,
+        );
+      }
+      if (current.length < 5) {
+        return [...current, newOptionInput(current.length, { placeName: label, cost })];
+      }
+      return current;
+    });
   }
+
+  function quickFillThreeIdeas() {
+    setError("");
+    setFieldErrors((prev) => {
+      const next: Record<string, string> = {};
+      if (prev["activity-title"]) next["activity-title"] = prev["activity-title"];
+      return next;
+    });
+    const ideas = ar
+      ? [
+          { placeName: "عشاء", cost: "45" },
+          { placeName: "قهوة وحلى", cost: "20" },
+          { placeName: "بولينج", cost: "35" },
+        ]
+      : [
+          { placeName: "Dinner", cost: "45" },
+          { placeName: "Coffee & Dessert", cost: "20" },
+          { placeName: "Bowling", cost: "35" },
+        ];
+    setOptionInputs(ideas.map((idea, index) => newOptionInput(index, idea)));
+  }
+
   function parsedOptions() {
     if (optionInputs.length < 2 || optionInputs.length > 5)
       throw new Error("Add between two and five options.");
-    return optionInputs.map((item, index) => {
+    return optionInputs.map((rawItem, index) => {
+      const item = ensureFutureOption(rawItem, index);
       const startsAt = new Date(`${item.date}T${item.time}`);
       const cost = Number(item.cost);
-      if (!item.date || Number.isNaN(startsAt.getTime()) || startsAt <= new Date()) invalid(`option-${index}-date`, ar ? `الخيار ${index + 1}: اختر تاريخاً ووقتاً في المستقبل.` : `Option ${index + 1}: choose a future date and time.`);
-      if (!item.time) invalid(`option-${index}-time`, ar ? `الخيار ${index + 1}: اختر وقتاً.` : `Option ${index + 1}: choose a time.`);
-      if (!item.cost.trim() || !Number.isFinite(cost) || cost < 0 || cost > 1000000) invalid(`option-${index}-cost`, ar ? `الخيار ${index + 1}: أدخل تكلفة تقديرية من ٠ إلى ١٬٠٠٠٬٠٠٠.` : `Option ${index + 1}: enter an estimated cost between 0 and 1,000,000.`);
       const googlePlace = item.placeProvider === "google";
       const storedProvider = item.placeProvider === "google" || item.placeProvider === "openstreetmap"
         ? item.placeProvider
@@ -2034,13 +2553,13 @@ function RealCreate({
       };
     });
   }
+
   function addDiscoveredPlace(place: PlaceSuggestion) {
     setOptionInputs((current) => {
-      let index = current.findIndex((item) => !item.placeName && !item.location);
+      let index = current.findIndex((item) => !item.placeName?.trim() && !item.location.trim());
       if (index < 0 && current.length < 5) {
         index = current.length;
-        return [...current, {
-          ...newOptionInput(index),
+        return [...current, newOptionInput(index, {
           location: place.address,
           placeName: place.name,
           placeCategory: place.categoryId,
@@ -2049,10 +2568,11 @@ function RealCreate({
           placeLatitude: place.latitude,
           placeLongitude: place.longitude,
           placePriceLevel: place.priceLevel,
-        }];
+        })];
       }
       if (index < 0) return current;
-      return current.map((item, i) => i === index ? {
+      clearFieldError(`option-${index}-name`);
+      return current.map((item, i) => i === index ? ensureFutureOption({
         ...item,
         location: item.location || place.address,
         placeName: place.name,
@@ -2062,42 +2582,48 @@ function RealCreate({
         placeLatitude: place.latitude,
         placeLongitude: place.longitude,
         placePriceLevel: place.priceLevel,
-      } : item);
+      }, i) : item);
     });
   }
-  function validateDeadline(payload = parsedOptions()) {
-    const deadline = new Date(closeAt);
-    const earliestOption = Math.min(
-      ...payload.map((item) => new Date(item.starts_at).getTime()),
-    );
-    if (
-      Number.isNaN(deadline.getTime()) ||
-      deadline <= new Date() ||
-      deadline.getTime() >= earliestOption
-    ) {
-      invalid("voting-deadline", ar ? "اختر موعداً لإغلاق التصويت بعد الآن وقبل أول خيار." : "Choose a voting deadline after now and before the first option.");
-    }
-  }
-  function advance(nextStep: number) {
-    try {
-      setError("");
-      setInvalidField("");
-      if (step === 1) validateDetails();
-      if (step === 2) parsedOptions();
-      if (step === 3) validateDeadline();
-      setStep(nextStep);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Check the plan details.");
-    }
-  }
-  async function publish() {
-    setBusy(true);
+
+  function advanceToPublish() {
     setError("");
+    const step1Errors = validateCreateStep1({ title, optionInputs, ar });
+    if (Object.keys(step1Errors).length > 0) {
+      setFieldErrors(step1Errors);
+      focusFirstInvalid(step1Errors);
+      return;
+    }
+    setFieldErrors({});
+    setStep(2);
+  }
+
+  async function publish() {
+    setError("");
+    const step1Errors = validateCreateStep1({ title, optionInputs, ar });
+    if (Object.keys(step1Errors).length > 0) {
+      setFieldErrors(step1Errors);
+      setStep(1);
+      focusFirstInvalid(step1Errors);
+      return;
+    }
+    const step2Errors = validateCreateStep2({
+      closeAt,
+      expectedParticipants,
+      optionInputs,
+      ar,
+    });
+    if (Object.keys(step2Errors).length > 0) {
+      setFieldErrors(step2Errors);
+      focusFirstInvalid(step2Errors, true);
+      return;
+    }
+    setFieldErrors({});
+    setBusy(true);
     try {
-      validateDetails();
-      const deadline = new Date(closeAt);
+      const effectiveTitle = title.trim();
       const payload = parsedOptions();
-      validateDeadline(payload);
+      const deadline = new Date(closeAt);
       const client = requireSupabase();
       try {
         const session = await ensureVerifiedOrganizerSession(client.auth, true);
@@ -2114,325 +2640,509 @@ function RealCreate({
         "create_plan_with_options_idempotent",
         {
           p_request_key: requestKey,
-          p_title: title.trim(),
+          p_title: effectiveTitle,
           p_description: description.trim() || null,
           p_location: location.trim() || null,
           p_currency: currency.trim().toUpperCase(),
-          p_expected_participants: Number(expectedParticipants),
-          p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          p_expected_participants: Number(expectedParticipants || "8"),
+          p_timezone: getClientTimezone() || "UTC",
           p_closes_at: deadline.toISOString(),
           p_options: payload,
         },
       );
       if (rpcError) throw rpcError;
-      sessionStorage.removeItem(CREATE_DRAFT_KEY);
+      clearCreateDraft();
       sessionStorage.removeItem("plancloser:create-request:v1");
-      onPublished(data.id, data.public_token);
+      setPublishedPlan({ id: data.id, token: data.public_token });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create plan.");
     } finally {
       setBusy(false);
     }
   }
+
+  const guestUrl = publishedPlan
+    ? `${window.location.origin}/p/${publishedPlan.token}`
+    : "";
+
+  async function copyGuestLink() {
+    if (!guestUrl) return;
+    try {
+      await navigator.clipboard.writeText(guestUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2200);
+    } catch {
+      setCopiedLink(false);
+    }
+  }
+
   return (
     <>
       <Nav onCreate={() => go("/create")} />
-      <main className="workspace">
-        <div className="page-head">
+      <main className="workspace create-workspace">
+        <div className="page-head create-page-head">
           <div>
-            <button className="back" onClick={() => { setError(""); if (step > 1) setStep(step - 1); else onBack(); }}>
-              {ar ? (step > 1 ? "الخطوة السابقة" : "خروج وحفظ المسودة") : (step > 1 ? "← Previous step" : "Exit and save draft")}
-            </button>
-            {step > 1 && <button className="text-btn" onClick={onBack}>{ar ? "خروج وحفظ المسودة" : "Exit and save draft"}</button>}
-            <h1>Create your plan</h1>
-            <p>Get everyone aligned with a few simple options.</p>
+            {!publishedPlan && (
+              <div className="create-head-actions">
+                {step > 1 && (
+                  <button
+                    type="button"
+                    className="back"
+                    onClick={() => {
+                      setError("");
+                      setFieldErrors({});
+                      setStep(1);
+                    }}
+                  >
+                    {ar ? "العودة للخيارات" : "← Back to options"}
+                  </button>
+                )}
+                <button type="button" className="text-btn save-draft-exit-btn" onClick={saveAndExit}>
+                  {ar ? "حفظ المسودة والخروج" : "Save draft & exit"}
+                </button>
+              </div>
+            )}
+            <h1>{ar ? "أنشئ خطتك" : "Create your plan"}</h1>
+            <p>{ar ? "أضف ٢ إلى ٥ خيارات، شارك رابطاً واحداً، ودع الخصوصية تحسم القرار." : "Add 2–5 options, share one link, and let private budgets lock the plan."}</p>
           </div>
-          <div className="stepper" aria-label="Plan creation progress">
-            {[1, 2, 3, 4].map((n) => (
-              <span className={step === n ? "current" : ""} key={n}>
+          <div className="stepper" role="navigation" aria-label="Plan creation progress">
+            {[1, 2].map((n) => (
+              <button
+                type="button"
+                className={step === n ? "stepper-btn current" : "stepper-btn"}
+                aria-current={step === n ? "step" : undefined}
+                aria-label={ar ? `الخطوة ${n}` : `Step ${n}`}
+                disabled={Boolean(publishedPlan)}
+                key={n}
+                onClick={() => {
+                  if (publishedPlan) return;
+                  if (n === 1) {
+                    setError("");
+                    setFieldErrors({});
+                    setStep(1);
+                  } else if (n === 2 && step === 1) {
+                    advanceToPublish();
+                  }
+                }}
+              >
                 {n}
-              </span>
+              </button>
             ))}
           </div>
         </div>
-        <div className="create-grid">
-          <div className="panel form-panel">
-            <Pill>Step {step} of 4</Pill>
-            {step === 1 && (
-              <>
-                <h2>What are you doing?</h2>
-                <label>
-                  Activity name
-                    <input
-                      {...fieldProps("activity-title")}
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      maxLength={200}
-                      autoComplete="off"
-                    />
-                </label>
-                <label>
-                  Description <small>Optional</small>
-                  <textarea
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Add a little context for your guests..."
-                      maxLength={2000}
-                  />
-                </label>
-                <label>
-                  Default location <small>Optional</small>
-                  <input
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      placeholder="e.g. The Garden Room"
-                      maxLength={240}
-                  />
-                </label>
-                <details className="optional-discovery">
-                  <summary>{ar ? "استعرض أماكن اختيارية في المدينة المنورة" : "Browse optional Madinah places"}</summary>
-                <PlaceDiscovery
-                  language={ar ? "ar" : "en"}
-                  city={discoveryCity}
-                  onCityChange={(city) => {
-                    setDiscoveryCity(city);
-                    if (["Madinah", "Riyadh", "Jeddah"].includes(city)) setCurrency("SAR");
-                    else if (city === "Dubai") setCurrency("AED");
-                    else if (city === "London") setCurrency("GBP");
-                  }}
-                  availableSlots={optionInputs.filter((item) => !item.placeName && !item.location).length + (5 - optionInputs.length)}
-                  onAddPlace={addDiscoveredPlace}
-                />
-                </details>
-                <div className="field-row">
-                  <label>
-                    Currency
-                    <select
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value)}
-                    >
-                      <option value="SAR">SAR — Saudi riyal</option>
-                      <option value="AED">AED — UAE dirham</option>
-                      <option value="USD">USD — US dollar</option>
-                      <option value="EUR">EUR — Euro</option>
-                      <option value="GBP">GBP — British pound</option>
-                    </select>
-                  </label>
-                  <label>
-                    Guest response limit
-                    <input
-                      type="number"
-                      min="2"
-                      max="500"
-                      {...fieldProps("guest-limit")}
-                      value={expectedParticipants}
-                      onChange={(e) => setExpectedParticipants(e.target.value)}
-                      placeholder="8"
-                      required
-                    />
-                    <span className="field-hint">
-                      The invite accepts up to this many distinct responses.
-                    </span>
-                  </label>
-                </div>
-                {error && (
-                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
-                    {error}
-                  </p>
-                )}
-                <button
-                  className="primary full"
-                  onClick={() => advance(2)}
-                >
-                  Continue <ArrowRight size={16} />
-                </button>
-              </>
-            )}
-            {step === 2 && (
-              <>
-                <h2>When could you go?</h2>
+        <div className="create-single-column">
+          <div className="panel form-panel create-form-panel">
+            {publishedPlan ? (
+              <div className="published-share-card" role="status" aria-live="polite">
+                <Pill green>{ar ? "الخطة جاهزة" : "Plan live"}</Pill>
+                <h2>{ar ? "خطتك جاهزة للمشاركة" : "Your plan is ready to share"}</h2>
                 <p className="muted">
-                  Add 2–5 options. Friends will choose what works for them.
+                  {ar
+                    ? "أرسل هذا الرابط لمجموعتك — يصوّت الجميع خلال ١٠ ثوانٍ بدون حساب، والميزانيات تبقى خاصة."
+                    : "Drop this link in the group chat — friends vote in 10 seconds with zero signups and private budgets."}
                 </p>
-                {optionInputs.map((item, i) => (
-                  <div className="option-line option-line-rich" key={i}>
-                    <b>{item.placeName ? `${item.placeName}` : `Option ${i + 1}`}</b>
-                    <input
-                      {...fieldProps(`option-${i}-date`)}
-                      aria-label={`Option ${i + 1} date`}
-                      type="date"
-                      value={item.date}
-                      onChange={(e) => updateOption(i, "date", e.target.value)}
-                    />
-                    <input
-                      {...fieldProps(`option-${i}-time`)}
-                      aria-label={`Option ${i + 1} time`}
-                      type="time"
-                      value={item.time}
-                      onChange={(e) => updateOption(i, "time", e.target.value)}
-                    />
-                    <input
-                      aria-label={`Option ${i + 1} location`}
-                      placeholder="Location"
-                      value={item.location}
-                      maxLength={240}
-                      onChange={(e) =>
-                        updateOption(i, "location", e.target.value)
-                      }
-                    />
-                    <div className="option-cost-editor">
-                    <label className="field-hint">Estimated cost per person (~{currency})
-                    <input
-                      {...fieldProps(`option-${i}-cost`)}
-                      aria-label={`Option ${i + 1} cost`}
-                      type="number"
-                      min="0"
-                      max="1000000"
-                      step="0.01"
-                      placeholder="Custom amount"
-                      data-option-cost={i}
-                      value={item.cost}
-                      onChange={(e) => updateOption(i, "cost", e.target.value)}
-                    />
-                    </label>
-                    <div className="price-quick-picks" role="group" aria-label={`Option ${i + 1} estimated price shortcuts`}>
-                      {[{ label: "Free", value: "0" }, { label: `~35 ${currency}`, value: "35" }, { label: `~65 ${currency}`, value: "65" }, { label: `~100+ ${currency}`, value: "100" }].map((tier) => (
-                        <button type="button" key={tier.value} className={item.cost === tier.value ? "chosen" : ""} aria-pressed={item.cost === tier.value} onClick={() => updateOption(i, "cost", tier.value)}>{tier.label}</button>
-                      ))}
-                      <button type="button" className={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100" ? "chosen" : ""} aria-pressed={item.cost !== "0" && item.cost !== "35" && item.cost !== "65" && item.cost !== "100"} onClick={() => {
-                        if (["0", "35", "65", "100"].includes(item.cost)) updateOption(i, "cost", "");
-                        window.setTimeout(() => document.querySelector<HTMLInputElement>(`[data-option-cost="${i}"]`)?.focus(), 0);
-                      }}>Custom amount</button>
-                    </div>
-                    <small className="field-hint">Prices are estimates, not quotes. {item.placePriceLevel && item.placePriceLevel !== "UNSPECIFIED" ? `Provider price level: ${item.placePriceLevel.toLowerCase().replace(/_/g, " ")}.` : ""}</small>
-                    </div>
-                  </div>
-                ))}
-                <div className="option-actions">
-                  {optionInputs.length < 5 && (
-                    <button
-                      className="secondary"
-                      onClick={() =>
-                        setOptionInputs((current) => [
-                          ...current,
-                          newOptionInput(current.length),
-                        ])
-                      }
-                    >
-                      Add option
-                    </button>
-                  )}
-                  {optionInputs.length > 2 && (
-                    <button
-                      className="text-btn"
-                      onClick={() =>
-                        setOptionInputs((current) => current.slice(0, -1))
-                      }
-                    >
-                      Remove last option
-                    </button>
-                  )}
+                <div className="link-box published-link-box">
+                  <span className="published-link-url">{guestUrl}</span>
                 </div>
-                {error && (
-                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
-                    {error}
-                  </p>
-                )}
-                <button
-                  className="primary full"
-                  onClick={() => advance(3)}
-                >
-                  Continue <ArrowRight size={16} />
-                </button>
-              </>
-            )}
-            {step === 3 && (
-              <>
-                <h2>When should voting close?</h2>
-                <p className="muted">
-                  Choose a closing time so everyone knows when the decision will be made.
-                </p>
-                <div className="review deadline-review">
-                  <Timer size={24} />
-                  <label>
-                    Voting deadline
-                    <input
-                      type="datetime-local"
-                      {...fieldProps("voting-deadline")}
-                      value={closeAt}
-                      onChange={(e) => setCloseAt(e.target.value)}
-                    />
-                  </label>
-                  <p className="deadline">
-                    Guests see this in your local timezone (
-                    {Intl.DateTimeFormat().resolvedOptions().timeZone}).
-                  </p>
+                <div className="published-actions">
+                  <button type="button" className="primary full" onClick={copyGuestLink}>
+                    {copiedLink ? <Check size={16} /> : <Copy size={16} />}{" "}
+                    {copiedLink
+                      ? (ar ? "تم نسخ الرابط!" : "Link copied!")
+                      : (ar ? "انسخ رابط التصويت" : "Copy Link")}
+                  </button>
+                  <a
+                    className="secondary full published-action-link"
+                    href={whatsappShareUrl(buildPlanInviteMessage(guestUrl))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Share2 size={16} /> {ar ? "شارك عبر واتساب" : "Share to WhatsApp"}
+                  </a>
+                  <a
+                    className="secondary full published-action-link"
+                    href={guestUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <LinkSimple size={16} /> {ar ? "معاينة كضيف" : "Preview as Guest"}
+                  </a>
+                  <button
+                    type="button"
+                    className="text-btn published-dashboard-btn"
+                    onClick={() => onPublished(publishedPlan.id, publishedPlan.token)}
+                  >
+                    {ar ? "فتح لوحة المنظم" : "Open Host Dashboard"} <ArrowRight size={15} />
+                  </button>
                 </div>
-                {error && (
-                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
-                    {error}
-                  </p>
-                )}
-                <button
-                  className="primary full"
-                  onClick={() => advance(4)}
-                >
-                  Review plan <ArrowRight size={16} />
-                </button>
-              </>
-            )}
-            {step === 4 && (
+              </div>
+            ) : (
               <>
-                <h2>Review and publish</h2>
-                <PlanningTrustNote ar={ar} />
-                <div className="review">
-                  <Pill green>Ready to share</Pill>
-                  <h4>{title || "Untitled plan"}</h4>
-                  <p>
-                    {optionInputs.length} options · {currency.toUpperCase()} · Budget answers
-                    private
-                  </p>
-                  <p className="deadline">
-                    Voting closes {new Date(closeAt).toLocaleString()}.
-                  </p>
-                  <ol className="review-options">
-                    {optionInputs.map((option, index) => (
-                      <li key={index}>
-                        <strong>{option.placeName || (ar ? `الخيار ${index + 1}` : `Option ${index + 1}`)}</strong>
-                        <p>{option.date} · {option.time}</p>
-                        <p>{option.location || location || (ar ? "لم يحدد المكان" : "Location not specified")}</p>
-                        <p>{Number(option.cost) === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تقريباً" : "Estimated"} ${formatMoney(Number(option.cost), currency)}`}</p>
-                        <button className="text-btn" onClick={() => setStep(2)}>{ar ? "تعديل الخيار" : "Edit option"} {index + 1}</button>
-                      </li>
+                {step === 1 && (
+                  <>
+                    <div className="create-title-card">
+                      <div className="create-top-row">
+                        <label className="create-title-field">
+                          {ar ? "اسم الطلعة" : "Plan title"}
+                          <input
+                            {...fieldProps("activity-title")}
+                            value={title}
+                            onChange={(e) => {
+                              clearFieldError("activity-title");
+                              setTitle(e.target.value);
+                            }}
+                            placeholder={defaultTitle}
+                            maxLength={200}
+                            autoComplete="off"
+                          />
+                          {fieldErrors["activity-title"] && (
+                            <p id="activity-title-error" className="field-inline-error">
+                              {fieldErrors["activity-title"]}
+                            </p>
+                          )}
+                        </label>
+                        <label className="create-currency-field">
+                          {ar ? "العملة" : "Currency"}
+                          <select
+                            aria-label={ar ? "العملة" : "Currency"}
+                            value={currency}
+                            onChange={(e) => {
+                              setCurrencyTouched(true);
+                              setCurrency(e.target.value);
+                            }}
+                          >
+                            {SUPPORTED_CURRENCIES.map((code) => (
+                              <option key={code} value={code}>
+                                {code}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div
+                      ref={chipsRowRef}
+                      className={chipsOverflow ? "starter-chips-row has-overflow" : "starter-chips-row"}
+                      role="group"
+                      aria-label={ar ? "أفكار سريعة" : "Starter outing ideas"}
+                    >
+                      <button
+                        type="button"
+                        className="starter-chip starter-chip-quick"
+                        onClick={quickFillThreeIdeas}
+                      >
+                        <Sparkles size={13} /> {ar ? "تعبئة ٣" : "Quick-fill 3"}
+                      </button>
+                      {STARTER_CHIPS.map((chip) => {
+                        const label = ar ? chip.ar : chip.en;
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            className="starter-chip"
+                            onClick={() => applyStarterChip(label, chip.cost)}
+                          >
+                            + {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {optionInputs.map((item, i) => (
+                      <div className="option-card" key={i}>
+                        <div className="option-card-head">
+                          <b>{ar ? `الخيار ${i + 1}` : `Option ${i + 1}`}</b>
+                          {optionInputs.length > 2 && (
+                            <button
+                              type="button"
+                              className="text-btn option-remove-btn"
+                              onClick={() =>
+                                setOptionInputs((current) =>
+                                  current.filter((_, idx) => idx !== i),
+                                )
+                              }
+                            >
+                              {ar ? "حذف" : "Remove"}
+                            </button>
+                          )}
+                        </div>
+                        <div className="option-simple-grid">
+                          <label className="option-field">
+                            <span>{ar ? "الاسم" : "Name"}</span>
+                            <input
+                              {...fieldProps(`option-${i}-name`)}
+                              aria-label={`Option ${i + 1} name`}
+                              placeholder={ar ? "مثال: عشاء، قهوة" : "e.g. Dinner, Coffee"}
+                              value={item.placeName ?? ""}
+                              maxLength={140}
+                              onChange={(e) => updateOption(i, "placeName", e.target.value)}
+                            />
+                            {fieldErrors[`option-${i}-name`] && (
+                              <p id={`option-${i}-name-error`} className="field-inline-error">
+                                {fieldErrors[`option-${i}-name`]}
+                              </p>
+                            )}
+                          </label>
+                          <label className="option-field">
+                            <span>{ar ? `السعر (${currency})` : `Price (${currency})`}</span>
+                            <input
+                              {...fieldProps(`option-${i}-cost`)}
+                              className="font-mono-num"
+                              aria-label={`Option ${i + 1} cost`}
+                              type="number"
+                              min="0"
+                              max="1000000"
+                              step="0.01"
+                              placeholder="35"
+                              data-option-cost={i}
+                              value={item.cost}
+                              onChange={(e) => updateOption(i, "cost", e.target.value)}
+                            />
+                            {fieldErrors[`option-${i}-cost`] && (
+                              <p id={`option-${i}-cost-error`} className="field-inline-error">
+                                {fieldErrors[`option-${i}-cost`]}
+                              </p>
+                            )}
+                          </label>
+                        </div>
+                        <div className="price-quick-picks price-pills-row" role="group" aria-label={`Option ${i + 1} estimated price shortcuts`}>
+                          {[
+                            { label: ar ? "مجاني" : "Free", value: "0" },
+                            { label: "~35", value: "35" },
+                            { label: "~65", value: "65" },
+                            { label: "~100+", value: "100" },
+                          ].map((tier) => (
+                            <button
+                              type="button"
+                              key={tier.value}
+                              className={`font-mono-num${item.cost === tier.value ? " chosen" : ""}`}
+                              aria-pressed={item.cost === tier.value}
+                              onClick={() => updateOption(i, "cost", tier.value)}
+                            >
+                              {tier.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
-                  </ol>
-                </div>
-                {error && (
-                  <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
-                    {error}
-                  </p>
+
+                    <div className="option-actions-row">
+                      {optionInputs.length < 5 && (
+                        <button
+                          type="button"
+                          className="secondary add-option-btn"
+                          onClick={() =>
+                            setOptionInputs((current) => [
+                              ...current,
+                              newOptionInput(current.length),
+                            ])
+                          }
+                        >
+                          {ar ? "+ إضافة خيار" : "+ Add option"}
+                        </button>
+                      )}
+                      {showMadinahDiscovery && (
+                        <details className="optional-discovery optional-discovery-subtle">
+                          <summary>
+                            {ar
+                              ? "استعرض أماكن مختارة (المدينة المنورة)"
+                              : "Browse curated spots (Madinah)"}
+                          </summary>
+                          <PlaceDiscovery
+                            language={ar ? "ar" : "en"}
+                            city={discoveryCity}
+                            onCityChange={(city) => {
+                              setDiscoveryCity(city);
+                              if (["Madinah", "Riyadh", "Jeddah"].includes(city)) {
+                                setCurrencyTouched(true);
+                                setCurrency("SAR");
+                              } else if (city === "Dubai") {
+                                setCurrencyTouched(true);
+                                setCurrency("AED");
+                              } else if (city === "London") {
+                                setCurrencyTouched(true);
+                                setCurrency("GBP");
+                              }
+                            }}
+                            availableSlots={optionInputs.filter((item) => !item.placeName?.trim() && !item.location.trim()).length + (5 - optionInputs.length)}
+                            onAddPlace={addDiscoveredPlace}
+                          />
+                        </details>
+                      )}
+                    </div>
+
+                    {error && (
+                      <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
+                        {error}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="primary full create-submit-cta"
+                      onClick={advanceToPublish}
+                    >
+                      {ar ? "المتابعة للنشر" : "Continue to Publish"} <ArrowRight size={16} />
+                    </button>
+                  </>
                 )}
-                <button
-                  className="primary full"
-                  disabled={busy}
-                  onClick={publish}
-                >
-                  {busy ? "Creating…" : "Create plan & get link"}{" "}
-                  {!busy && <ArrowRight size={16} />}
-                </button>
+
+                {step === 2 && (
+                  <>
+                    <PlanningTrustNote ar={ar} />
+                    <div className="review">
+                      <Pill green>{ar ? "جاهز للنشر" : "Ready to share"}</Pill>
+                      <h4>{title.trim() || defaultTitle}</h4>
+                      <p>
+                        <span className="font-mono-num">{optionInputs.length}</span> {ar ? "خيارات" : "options"} · <span className="font-mono-num">{currency.toUpperCase()}</span> · {ar ? "الميزانيات خاصة" : "Budget answers private"}
+                      </p>
+                      <ol className="review-options">
+                        {optionInputs.map((option, index) => (
+                          <li key={index}>
+                            <strong>{option.placeName?.trim() || option.location.trim() || (ar ? `الخيار ${index + 1}` : `Option ${index + 1}`)}</strong>
+                            <p className="font-mono-num">
+                              {Number(option.cost) === 0
+                                ? (ar ? "مجاني" : "Free")
+                                : `${ar ? "تقريباً" : "Estimated"} ${formatMoney(Number(option.cost), currency)}`}
+                            </p>
+                          </li>
+                        ))}
+                      </ol>
+                      <button type="button" className="text-btn" onClick={() => setStep(1)}>
+                        {ar ? "← تعديل الخيارات" : "← Edit options"}
+                      </button>
+                    </div>
+
+                    <details ref={optionalDetailsRef} className="optional-settings-drawer">
+                      <summary>
+                        <span className="optional-summary-label">
+                          <Timer size={16} />{" "}
+                          {ar
+                            ? "إعدادات إضافية (الأوقات، الموعد، الموقع، الملاحظة)"
+                            : "Optional settings (dates, deadline, guests, note)"}
+                        </span>
+                        {filledOptionalCount > 0 && (
+                          <span className="optional-filled-badge font-mono-num">
+                            {ar ? `${filledOptionalCount} محدد` : `${filledOptionalCount} set`}
+                          </span>
+                        )}
+                      </summary>
+                      <div className="optional-settings-body">
+                        <label>
+                          {ar ? "موعد إغلاق التصويت" : "Voting deadline"}
+                          <input
+                            type="datetime-local"
+                            {...fieldProps("voting-deadline")}
+                            value={closeAt}
+                            onChange={(e) => {
+                              clearFieldError("voting-deadline");
+                              setCloseAt(e.target.value);
+                            }}
+                          />
+                          {fieldErrors["voting-deadline"] && (
+                            <p id="voting-deadline-error" className="field-inline-error">
+                              {fieldErrors["voting-deadline"]}
+                            </p>
+                          )}
+                        </label>
+                        <label>
+                          {ar ? "الحد الأقصى للردود" : "Guest response limit"}
+                          <input
+                            type="number"
+                            className="font-mono-num"
+                            min="2"
+                            max="500"
+                            {...fieldProps("guest-limit")}
+                            value={expectedParticipants}
+                            onChange={(e) => {
+                              clearFieldError("guest-limit");
+                              setExpectedParticipants(e.target.value);
+                            }}
+                            placeholder="8"
+                          />
+                          {fieldErrors["guest-limit"] && (
+                            <p id="guest-limit-error" className="field-inline-error">
+                              {fieldErrors["guest-limit"]}
+                            </p>
+                          )}
+                        </label>
+                        <label>
+                          {ar ? "موقع افتراضي (اختياري)" : "Default location (optional)"}
+                          <input
+                            value={location}
+                            onChange={(e) => setLocation(e.target.value)}
+                            placeholder={ar ? "مثال: وسط المدينة" : "e.g. Downtown"}
+                            maxLength={240}
+                          />
+                        </label>
+                        <label>
+                          {ar ? "ملاحظة للضيوف (اختياري)" : "Note for friends (optional)"}
+                          <textarea
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            placeholder={ar ? "أضف تفاصيل مختصرة..." : "Add a little context for your guests..."}
+                            maxLength={2000}
+                          />
+                        </label>
+                        <div className="optional-option-dates">
+                          <span className="field-hint">
+                            {ar ? "تواريخ وأوقات الخيارات:" : "Option dates & times:"}
+                          </span>
+                          {optionInputs.map((item, i) => (
+                            <div className="optional-date-row" key={i}>
+                              <strong>{item.placeName?.trim() || `${ar ? "الخيار" : "Option"} ${i + 1}`}</strong>
+                              <div className="optional-date-field">
+                                <input
+                                  {...fieldProps(`option-${i}-date`)}
+                                  aria-label={`Option ${i + 1} date`}
+                                  type="date"
+                                  value={item.date}
+                                  onChange={(e) => updateOption(i, "date", e.target.value)}
+                                />
+                                {fieldErrors[`option-${i}-date`] && (
+                                  <p id={`option-${i}-date-error`} className="field-inline-error">
+                                    {fieldErrors[`option-${i}-date`]}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="optional-date-field">
+                                <input
+                                  {...fieldProps(`option-${i}-time`)}
+                                  aria-label={`Option ${i + 1} time`}
+                                  type="time"
+                                  value={item.time}
+                                  onChange={(e) => updateOption(i, "time", e.target.value)}
+                                />
+                                {fieldErrors[`option-${i}-time`] && (
+                                  <p id={`option-${i}-time-error`} className="field-inline-error">
+                                    {fieldErrors[`option-${i}-time`]}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </details>
+
+                    {error && (
+                      <p ref={errorRef} id="create-error" tabIndex={-1} role="alert" className="form-error">
+                        {error}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="primary full"
+                      disabled={busy}
+                      onClick={publish}
+                    >
+                      {busy ? (ar ? "جاري الإنشاء…" : "Creating…") : (ar ? "إنشاء الخطة والحصول على الرابط" : "Create Plan & Get Link")}{" "}
+                      {!busy && <ArrowRight size={16} />}
+                    </button>
+                  </>
+                )}
               </>
             )}
-          </div>
-          <div className="panel share-panel">
-            <Pill>{ar ? "المشاركة بعد النشر" : "Sharing after publication"}</Pill>
-            <h3>Share your plan</h3>
-            <p className="muted">
-              Guests can vote from this link without signing up.
-            </p>
-            <div className="link-box">
-              Your secure guest link appears after publishing <Copy size={15} />
-            </div>
-            <p>{ar ? "خطتك مسودة حتى تضغط إنشاء الخطة." : "Your plan is a draft until you select Create plan & get link."}</p>
           </div>
         </div>
       </main>
@@ -2698,8 +3408,15 @@ function RealGuest({
 }
 
 function RealConfirmed({ publicToken }: { publicToken: string }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
+  const [hostPlanId, setHostPlanId] = useState<string | null>(null);
+  const [hostBusy, setHostBusy] = useState(false);
+  const [overrideOptionId, setOverrideOptionId] = useState("");
+  const [reloadNonce, setReloadNonce] = useState(0);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -2719,6 +3436,23 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
             options,
           });
         }
+        // Silently check whether the current authenticated session is the plan's organizer.
+        const planIdCandidate = confirmed.data?.plan_id || publicPlan.data?.id || null;
+        if (planIdCandidate && active) {
+          try {
+            const { data: authData } = await client.auth.getUser();
+            if (authData?.user) {
+              const hostCheck = await client.rpc("get_host_plan_summary", {
+                p_plan_id: planIdCandidate,
+              });
+              if (!hostCheck.error && hostCheck.data && active) {
+                setHostPlanId(planIdCandidate);
+              }
+            }
+          } catch {
+            // Non-host or unauthenticated guest: silently ignore authorization rejection.
+          }
+        }
       } catch (e) {
         if (active)
           setError(
@@ -2729,7 +3463,53 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
     return () => {
       active = false;
     };
-  }, [publicToken]);
+  }, [publicToken, reloadNonce]);
+
+  async function hostReopenVoting() {
+    if (!hostPlanId) return;
+    const confirmedPrompt = ar
+      ? "إعادة فتح التصويت لمدة ٢٤ ساعة؟ سيتم الاحتفاظ بالردود الحالية ومسح الفائز السابق."
+      : "Reopen voting for 24 hours? Existing responses will be preserved and the current winner cleared.";
+    if (!window.confirm(confirmedPrompt)) return;
+    setHostBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("reopen_plan_v2", {
+        p_plan_id: hostPlanId,
+        p_confirmed: data?.status === "CONFIRMED",
+      });
+      if (rpcError) throw rpcError;
+      showToast(ar ? "تمت إعادة فتح التصويت لمدة ٢٤ ساعة" : "Voting reopened for 24 hours");
+      go(`/app/plans/${hostPlanId}`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Unable to reopen voting.");
+    } finally {
+      setHostBusy(false);
+    }
+  }
+
+  async function hostSelectRunnerUp() {
+    if (!hostPlanId || !overrideOptionId) return;
+    const confirmPrompt = ar
+      ? "تأكيد هذا الخيار كاختيار المنظّم؟ سيظهر للضيوف أنه اختيار يدوي."
+      : "Confirm this runner-up as the organizer’s choice? Guests will see it is a manual override.";
+    if (!window.confirm(confirmPrompt)) return;
+    setHostBusy(true);
+    try {
+      const { error: rpcError } = await requireSupabase().rpc("override_plan_option", {
+        p_plan_id: hostPlanId,
+        p_option_id: overrideOptionId,
+        p_confirmed: true,
+      });
+      if (rpcError) throw rpcError;
+      setOverrideOptionId("");
+      showToast(ar ? "تم تحديث الخيار المؤكد" : "Confirmed option updated");
+      setReloadNonce((n) => n + 1);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Unable to apply organizer choice.");
+    } finally {
+      setHostBusy(false);
+    }
+  }
   if (error)
     return (
       <main className="guest-shell">
@@ -2792,7 +3572,7 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
       <main className="confirmed">
         <div className="confirmed-left">
           <Pill green>
-            <Check size={12} /> {isOrganizerOverride ? "Organizer override" : "Voting closed"}
+            {isOrganizerOverride ? "Organizer override" : "Voting closed"}
           </Pill>
           <h1>
             {isOrganizerOverride ? "Organizer choice." : "Decision made."}
@@ -2806,37 +3586,47 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
           </p>
           {isOrganizerOverride ? (
             <div className="metric-row">
-              <div><b>{total}</b><span>Responses received</span></div>
+              <div>
+                <b className="font-mono-num">{total}</b>
+                <span>{ar ? "الردود" : "Responses"}</span>
+              </div>
             </div>
           ) : (
             <div className="metric-row">
-              <div><b>{total}</b><span>Total responses</span></div>
               <div>
-                <b>{total ? Math.round((availabilityCount / total) * 100) : 0}%</b>
-                <span>Available to attend</span>
+                <b className="font-mono-num">{total}</b>
+                <span>{ar ? "الردود" : "Responses"}</span>
               </div>
               <div>
-                <b>{hasBudgetAggregate ? `${Math.round(((winnerResult?.budget_compatible_count ?? 0) / total) * 100)}%` : "Private"}</b>
-                <span>{hasBudgetAggregate ? "Budget alignment" : "Budget aggregate hidden"}</span>
+                <b className="font-mono-num">
+                  {total ? Math.round((availabilityCount / total) * 100) : 0}%
+                </b>
+                <span>{ar ? "أفضل توافق" : "Best match"}</span>
+              </div>
+              <div>
+                <b className="font-mono-num">
+                  {hasBudgetAggregate
+                    ? `${Math.round(((winnerResult?.budget_compatible_count ?? 0) / total) * 100)}%`
+                    : ar
+                      ? "خاص"
+                      : "Private"}
+                </b>
+                <span>{ar ? "ضمن الميزانية" : "In budget"}</span>
               </div>
             </div>
           )}
-          <div className="winner-note">
-            <Check size={19} />
-            <span>
-              <b>{isOrganizerOverride ? "Organizer-selected option" : `${winningOption.date} · ${winningOption.time} was selected by the decision rules`}</b>
-              <small>{isOrganizerOverride ? "The group did not vote this option into a consensus result." : `${availabilityCount} of ${total} respondents were available. Budget-derived fit details remain private.`}</small>
-            </span>
-          </div>
         </div>
         <div className="confirmed-card">
-          <Pill green>{isOrganizerOverride ? "Organizer override" : "Confirmed"}</Pill>
+          <Pill green>{isOrganizerOverride ? (ar ? "اختيار المنظّم" : "Organizer override") : (ar ? "مؤكدة" : "Confirmed")}</Pill>
           <div className="confirmed-title">
             <div>
               <h3>{winningOption.label}</h3>
               <span>
                 {winningOption.date} · {winningOption.time} ·{" "}
-                {formatMoney(winningOption.cost, data.currency)} · {total} responses
+                <bdi className="font-mono-num" dir="ltr">
+                  {formatMoney(winningOption.cost, data.currency)}
+                </bdi>{" "}
+                · <span className="font-mono-num">{total}</span> {ar ? "ردود" : "responses"}
               </span>
             </div>
             <div className="photo plan-neutral" />
@@ -2850,46 +3640,125 @@ function RealConfirmed({ publicToken }: { publicToken: string }) {
           </div>
           <div className="card-actions">
             <button
+              type="button"
               className="primary"
-              onClick={() => downloadRemoteIcs(publicToken, data.title)}
+              onClick={() =>
+                downloadRemoteIcs(publicToken, data.title, {
+                  id: winner.id || publicToken,
+                  location: winningOption.location,
+                  description: `${data.title} (${formatMoney(winningOption.cost, data.currency)})`,
+                  startsAt: winner.starts_at,
+                  confirmationUrl: window.location.href,
+                  ar,
+                })
+              }
             >
-              <Download size={14} /> Add to calendar
+              <Download size={14} /> {ar ? "أضف للتقويم" : "Add to calendar"}
             </button>
-            <button className="secondary" onClick={() => copyText(details)}>
-              <Copy size={14} /> Copy details
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                copyText(details, ar ? "تم نسخ تفاصيل الخطة" : "Plan details copied")
+              }
+            >
+              <Copy size={14} /> {ar ? "نسخ التفاصيل" : "Copy details"}
             </button>
-            <button className="secondary" onClick={() => shareText(details)}>
-              <Share2 size={14} /> Share final plan
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => shareToChat(details, winningOption.label, ar)}
+            >
+              <Share2 size={14} /> {ar ? "مشاركة في الدردشة" : "Share to chat"}
             </button>
           </div>
-          <h4 className="other-title">Other options</h4>
+          <h4 className="other-title">{ar ? "الخيارات الأخرى" : "Other options"}</h4>
           {(data.finalization?.results ?? [])
             .filter((r: any) => r.option_id !== winner.id)
             .map((r: any) => {
               const o = data.options.find((x: any) => x.id === r.option_id);
+              const optionTitle = o?.place_name || (o ? `${formatDate(o.starts_at)} · ${formatTime(o.starts_at)}` : ar ? "خيار بديل" : "Alternative option");
               return (
-                <div className="rejected" key={r.option_id}>
+                <div className="rejected runner-up-item" key={r.option_id}>
                   <div className="photo plan-neutral" />
-                  <span>
-                    <b>
-                      {o
-                        ? `${formatDate(o.starts_at)} · ${formatTime(o.starts_at)}`
-                        : "Alternative option"}
-                    </b>
+                  <span className="runner-up-copy">
+                    <b>{optionTitle}</b>
+                    {o?.place_name && (
+                      <small>
+                        {formatDate(o.starts_at)} · {formatTime(o.starts_at)}
+                      </small>
+                    )}
                     <small>
-                      {isOrganizerOverride ? "Not selected by the organizer." : Number.isFinite(r.fit_count)
-                        ? `${r.fit_count} people could attend within budget`
-                        : `${r.availability_count ?? 0} people were available`}
+                      {isOrganizerOverride
+                        ? ar
+                          ? "لم يقع عليه اختيار المنظّم."
+                          : "Not selected by the organizer."
+                        : Number.isFinite(r.fit_count)
+                          ? ar
+                            ? `${r.fit_count} أشخاص مناسب لهم ضمن الميزانية`
+                            : `${r.fit_count} people could attend within budget`
+                          : ar
+                            ? `${r.availability_count ?? 0} أشخاص متاحون`
+                            : `${r.availability_count ?? 0} people were available`}
                     </small>
                   </span>
-                  <strong>
-                    {isOrganizerOverride ? "—" : Number.isFinite(r.fit_count) && total
-                      ? `${Math.round((r.fit_count / total) * 100)}%`
-                      : "Private"}
+                  <strong className="runner-up-score font-mono-num">
+                    {isOrganizerOverride
+                      ? "—"
+                      : Number.isFinite(r.fit_count) && total
+                        ? `${Math.round((r.fit_count / total) * 100)}%`
+                        : ar
+                          ? "خاص"
+                          : "Private"}
                   </strong>
                 </div>
               );
             })}
+          {hostPlanId && (
+            <section className="confirmed-host-panel" aria-labelledby="confirmed-host-heading">
+              <div className="confirmed-host-head">
+                <strong id="confirmed-host-heading">
+                  {ar ? "أدوات المنظّم" : "Host controls"}
+                </strong>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={hostBusy}
+                  onClick={hostReopenVoting}
+                >
+                  {ar ? "إعادة فتح التصويت (+٢٤ ساعة)" : "Reopen voting (+24h)"}
+                </button>
+              </div>
+              {(data.options ?? []).filter((o: any) => o.id !== winner.id).length > 0 && (
+                <div className="confirmed-host-override">
+                  <select
+                    aria-label={ar ? "اختر خياراً بديلاً" : "Select runner-up option"}
+                    value={overrideOptionId}
+                    onChange={(event) => setOverrideOptionId(event.target.value)}
+                  >
+                    <option value="">
+                      {ar ? "اختر خياراً بديلاً لتأكيده" : "Select a runner-up to confirm"}
+                    </option>
+                    {(data.options ?? [])
+                      .filter((o: any) => o.id !== winner.id)
+                      .map((o: any) => (
+                        <option key={o.id} value={o.id}>
+                          {o.place_name || `${formatDate(o.starts_at)} · ${formatTime(o.starts_at)}`}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={hostBusy || !overrideOptionId}
+                    onClick={hostSelectRunnerUp}
+                  >
+                    {ar ? "تأكيد الخيار المختار" : "Confirm runner-up"}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </main>
     </>
@@ -2913,6 +3782,7 @@ function RealGuestFlow({
   const [name, setName] = useState("");
   const [budget, setBudget] = useState<number | null>(null);
   const [note, setNote] = useState("");
+  const [showNote, setShowNote] = useState(false);
   const [saved, setSaved] = useState(false);
   const [hasResponse, setHasResponse] = useState(false);
   const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
@@ -3143,31 +4013,55 @@ function RealGuestFlow({
         <div className="guest-section">
           <h2 id="availability-question">{ar ? "ما الخيارات التي تناسبك؟" : "Which options work for you?"}</h2>
           <p className="field-hint">{hasResponse ? (ar ? "إجاباتك المحفوظة محددة. يمكنك تغييرها قبل إغلاق التصويت." : "Your saved answers are selected. You can change them before voting closes.") : (ar ? "اختر إجابة لكل خيار. لا توجد إجابات محددة مسبقاً." : "Choose an answer for each option. Nothing is selected in advance.")}</p>
-          <div role="group" aria-labelledby="availability-question" aria-describedby={error ? "guest-error" : undefined} aria-invalid={Boolean(error && guestOptions.some((option: { id: string }) => !selected[option.id])) || undefined}>
-          {guestOptions.map((o: any) => (
-            <div className="vote-option" key={o.id}>
-              <span><b>{o.name || o.date}</b><small>{o.name ? `${o.date} · ${o.time} · ` : ""}{o.location}</small></span>
-              <strong>{o.time}</strong>
-              <small className="option-estimate">{o.cost === 0 ? (ar ? "مجاني" : "Free") : `${ar ? "تكلفة تقديرية للفرد" : "Estimated per person"}: ${formatMoney(o.cost, plan.currency)}`}</small>
-              <div className="availability-choice" role="group" aria-label={`Availability for ${o.date} ${o.time}`}>
-                {(["yes", "maybe", "no"] as const).map((choice) => (
-                  <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
-                    {ar ? (choice === "yes" ? "نعم" : choice === "maybe" ? "عند الحاجة" : "لا") : (choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No")}
-                  </button>
-                ))}
+          <div className="vote-option-list" role="group" aria-labelledby="availability-question" aria-describedby={error ? "guest-error" : undefined} aria-invalid={Boolean(error && guestOptions.some((option: { id: string }) => !selected[option.id])) || undefined}>
+          {guestOptions.map((o: any) => {
+            const metaParts = [o.name ? o.date : null, o.time, o.location || null].filter(Boolean);
+            return (
+              <div className="vote-option vote-option-vertical" key={o.id}>
+                <div className="vote-option-head">
+                  <div className="vote-option-info">
+                    <b>{o.name || o.date}</b>
+                    <small>{metaParts.join(" · ")}</small>
+                  </div>
+                  <span className="option-price-tag">
+                    {o.cost === 0 ? (ar ? "مجاني" : "Free") : `~${formatMoney(o.cost, plan.currency)}`}
+                  </span>
+                </div>
+                <div className="availability-choice availability-choice-row" role="group" aria-label={`Availability for ${o.name || o.date} ${o.time}`}>
+                  {(["yes", "maybe", "no"] as const).map((choice) => (
+                    <button key={choice} type="button" className={selected[o.id] === choice ? "chosen" : ""} aria-pressed={selected[o.id] === choice} onClick={() => setSelected((s) => ({ ...s, [o.id]: choice }))}>
+                      {ar ? (choice === "yes" ? "نعم" : choice === "maybe" ? "عند الحاجة" : "لا") : (choice === "yes" ? "Yes" : choice === "maybe" ? "If needed" : "No")}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           </div>
         </div>
-        <div className="guest-section">
-          <label>
-            Note for the organizer <small>Optional</small>
-            <span className="field-hint">Only the organizer can see this note.</span>
-            <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="e.g. Arriving a little later" />
-          </label>
+        <div className="guest-section guest-note-section">
+          {showNote || note.trim() ? (
+            <label>
+              {ar ? "ملاحظة للمنظم" : "Note for the organizer"} <small>{ar ? "اختياري" : "Optional"}</small>
+              <input
+                type="text"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={500}
+                placeholder={ar ? "مثال: سأصل متأخراً قليلاً" : "e.g. Arriving a little later (only organizer sees this)"}
+              />
+            </label>
+          ) : (
+            <button
+              type="button"
+              className="guest-note-toggle"
+              onClick={() => setShowNote(true)}
+            >
+              {ar ? "+ إضافة ملاحظة للمنظم" : "+ Add a note for the organizer"}
+            </button>
+          )}
         </div>
-        <div className="guest-section">
+        <div className="guest-section guest-budget-card">
           <h2>{ar ? "ما ميزانيتك للفرد؟" : "What’s your budget per person?"}</h2>
           {hasResponse && budget === null && <p className="field-hint">Re-enter your private budget to update your response.</p>}
           <div
@@ -3205,12 +4099,18 @@ function RealGuestFlow({
               inputMode="decimal"
             />
           </label>
-          <p className="privacy">
-            <LockKeyhole size={14} /> Your budget is private. The organizer and
-            other guests can’t see it.
-          </p>
         </div>
-        <PlanningTrustNote ar={ar} guest />
+        <p className="guest-privacy-strip">
+          <LockKeyhole size={14} aria-hidden="true" />
+          <span>
+            {ar
+              ? "ميزانيتك خاصة ومخفية عن المنظم والضيوف. "
+              : "Your budget stays private — hidden from the host and group. "}
+            <a href="/privacy" target="_blank" rel="noreferrer">
+              {ar ? "كيف تُستخدم بياناتك ↗" : "How your data is used ↗"}
+            </a>
+          </span>
+        </p>
         {error && (
           <p id="guest-error" ref={errorRef} tabIndex={-1} role="alert" className="form-error">
             {error}
@@ -3294,9 +4194,20 @@ function Footer() {
         <p>
           {ar ? "أداة تخطيط مركزة تحول تردد دردشة المجموعة إلى خطة مؤكدة واحدة." : "A focused planning tool built to turn group-chat maybes into one confirmed plan."}
         </p>
-        <a className="footer-contact" href="mailto:plancloserofficial@gmail.com">
-          {ar ? "تواصل معنا" : "Get in touch"} <ArrowRight size={15} />
-        </a>
+        <div className="footer-intro-links">
+          <a className="footer-contact" href="mailto:plancloserofficial@gmail.com">
+            {ar ? "تواصل معنا" : "Get in touch"} <ArrowRight size={15} />
+          </a>
+          <a
+            className="footer-instagram"
+            href="https://instagram.com/plancloserofficial"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <InstagramIcon size={16} />
+            <bdi dir="ltr">@plancloserofficial</bdi>
+          </a>
+        </div>
       </div>
       <div className="footer-column">
         <strong>{ar ? "المنتج" : "Product"}</strong>
@@ -4186,7 +5097,7 @@ function HostPlan({ planId }: { planId: string }) {
             {["NO_CONSENSUS", "CLOSED_NO_RESPONSES"].includes(summary.status) && (
               <button className="secondary full" disabled={busy} onClick={reopenVoting}>Reopen voting (+24 hours)</button>
             )}
-            {["OPEN", "NO_CONSENSUS"].includes(summary.status) && (
+            {["OPEN", "NO_CONSENSUS", "CONFIRMED"].includes(summary.status) && (
               <section className="host-override-controls" aria-labelledby="override-heading">
                 <h4 id="override-heading">Force confirm / Host override</h4>
                 <p className="muted">Choose a valid plan option. Guests will see that this was your choice, not a group consensus.</p>
@@ -4482,7 +5393,7 @@ function metadataKey(path: string): MetadataKey {
   if (path === "/blog/why-group-plans-fall-apart") return "articleFall";
   if (path === "/blog/how-plancloser-chooses") return "articleChoice";
   if (path === "/blog/private-budget-voting") return "articleBudget";
-  if (path === "/demo") return "demo";
+  if (path === "/demo" || path === "/demo/confirmed") return "demo";
   if (path.startsWith("/p/")) return "guest";
   if (path.startsWith("/plan/") && path.endsWith("/confirmed"))
     return "confirmed";
@@ -4570,7 +5481,7 @@ function App() {
     if (token === "demo") return <Confirmed />;
     return <RealConfirmed publicToken={token} />;
   }
-  if (normalizedPath === "/demo") return <Confirmed />;
+  if (normalizedPath === "/demo" || normalizedPath === "/demo/confirmed") return <Confirmed />;
   if (normalizedPath === "/login") return <RealLogin />;
   if (normalizedPath === "/how-it-works") return <InfoPage kind="how" />;
   if (normalizedPath === "/features") return <InfoPage kind="features" />;
