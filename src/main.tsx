@@ -2705,7 +2705,7 @@ function RealCreate({
             <h1>{ar ? "أنشئ خطتك" : "Create your plan"}</h1>
             <p>{ar ? "أضف ٢ إلى ٥ خيارات، شارك رابطاً واحداً، ودع الخصوصية تحسم القرار." : "Add 2–5 options, share one link, and let private budgets lock the plan."}</p>
           </div>
-          <div className="stepper" role="navigation" aria-label="Plan creation progress">
+          <div className="stepper" role="navigation" aria-label={ar ? "تقدم إنشاء الخطة" : "Plan creation progress"}>
             {[1, 2].map((n) => (
               <button
                 type="button"
@@ -2872,7 +2872,7 @@ function RealCreate({
                             <span>{ar ? "الاسم" : "Name"}</span>
                             <input
                               {...fieldProps(`option-${i}-name`)}
-                              aria-label={`Option ${i + 1} name`}
+                              aria-label={ar ? `اسم الخيار ${i + 1}` : `Option ${i + 1} name`}
                               placeholder={ar ? "مثال: عشاء، قهوة" : "e.g. Dinner, Coffee"}
                               value={item.placeName ?? ""}
                               maxLength={140}
@@ -2889,7 +2889,7 @@ function RealCreate({
                             <input
                               {...fieldProps(`option-${i}-cost`)}
                               className="font-mono-num"
-                              aria-label={`Option ${i + 1} cost`}
+                              aria-label={ar ? `سعر الخيار ${i + 1}` : `Option ${i + 1} cost`}
                               type="number"
                               min="0"
                               max="1000000"
@@ -3009,7 +3009,7 @@ function RealCreate({
                         ))}
                       </ol>
                       <button type="button" className="text-btn" onClick={() => setStep(1)}>
-                        {ar ? "← تعديل الخيارات" : "← Edit options"}
+                        {ar ? "→ تعديل الخيارات" : "← Edit options"}
                       </button>
                     </div>
 
@@ -3094,7 +3094,7 @@ function RealCreate({
                               <div className="optional-date-field">
                                 <input
                                   {...fieldProps(`option-${i}-date`)}
-                                  aria-label={`Option ${i + 1} date`}
+                                  aria-label={ar ? `تاريخ الخيار ${i + 1}` : `Option ${i + 1} date`}
                                   type="date"
                                   value={item.date}
                                   onChange={(e) => updateOption(i, "date", e.target.value)}
@@ -3108,7 +3108,7 @@ function RealCreate({
                               <div className="optional-date-field">
                                 <input
                                   {...fieldProps(`option-${i}-time`)}
-                                  aria-label={`Option ${i + 1} time`}
+                                  aria-label={ar ? `وقت الخيار ${i + 1}` : `Option ${i + 1} time`}
                                   type="time"
                                   value={item.time}
                                   onChange={(e) => updateOption(i, "time", e.target.value)}
@@ -4577,7 +4577,7 @@ function RealLogin() {
           >
             <button
               className="dialog-close"
-              aria-label="Close confirmation"
+              aria-label={ar ? "إغلاق التأكيد" : "Close confirmation"}
               onClick={() => setStatus("")}
             >
               <X size={18} />

@@ -56,9 +56,10 @@ textarea {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid rgba(12, 174, 155, 0.28);
-  outline-offset: 3px;
+  outline: 3px solid rgba(12, 174, 155, 0.35);
+  outline-offset: 2px;
 }
 button:active {
   transform: translateY(1px) scale(0.985);
@@ -998,8 +999,8 @@ footer.site-footer .brand {
   justify-content: space-between;
   gap: 20px;
   padding-top: 25px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  color: #829da6;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #a8c0c8;
 }
 .workspace {
   max-width: 1180px;
@@ -1063,19 +1064,26 @@ footer.site-footer .brand {
 .form-panel input,
 .form-panel textarea,
 .form-panel select,
-.guest-card input {
+.guest-card input,
+.guest-card textarea,
+.guest-card select {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   padding: 12px 13px;
   background: #fff;
-  font-size: 13px;
+  font-size: max(16px, 1rem);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .form-panel input:focus,
 .form-panel textarea:focus,
 .form-panel select:focus,
-.guest-card input:focus {
+.guest-card input:focus,
+.guest-card textarea:focus,
+.guest-card select:focus {
   border-color: var(--teal);
-  box-shadow: 0 0 0 4px rgba(12, 174, 155, 0.1);
+  box-shadow: 0 0 0 3px rgba(12, 174, 155, 0.28);
   outline: 0;
 }
 .form-panel select {
@@ -4431,7 +4439,7 @@ html[data-theme="dark"] .metric-row small {
 :root[data-theme="light"] .home-widget-heading strong,
 :root[data-theme="light"] .home-widget-budget > span bdi { color: #09685e; }
 .home-vote-button, .availability-choice button, .budget-row button { min-width: 44px; min-height: 44px; font-size: 14px; }
-.guest-card textarea { width: 100%; min-height: 100px; padding: 12px; font: inherit; color: var(--text, inherit); background: var(--surface, transparent); border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
+.guest-card textarea { width: 100%; max-width: 100%; min-width: 0; min-height: 100px; padding: 12px; font-family: inherit; font-weight: inherit; line-height: inherit; font-size: max(16px, 1rem); color: var(--ink); background: var(--surface, #fff); border: 1px solid var(--line-strong); border-radius: 10px; resize: vertical; box-sizing: border-box; }
 .optional-discovery { margin-block: 16px; }
 .optional-discovery summary { cursor: pointer; padding-block: 12px; font-weight: 600; }
 .review-options { padding-inline-start: 22px; }
@@ -4597,10 +4605,11 @@ html[data-theme="dark"] .metric-row small {
 .option-field input {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
   margin: 0;
   padding: 10px 12px;
-  font-size: 15px;
+  font-size: max(16px, 1rem);
 }
 .price-pills-row {
   display: grid;
@@ -4678,7 +4687,10 @@ html[data-theme="dark"] .metric-row small {
   gap: 12px;
   margin-top: 14px;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
+  padding-inline: 4px;
+  margin-inline: -4px;
 }
 .optional-settings-body label {
   min-width: 0;
@@ -4695,7 +4707,10 @@ html[data-theme="dark"] .metric-row small {
   box-sizing: border-box;
   -webkit-appearance: none;
   appearance: none;
-  display: block;
+  display: flex;
+  align-items: center;
+  text-align: start;
+  line-height: 1.25;
 }
 .optional-option-dates {
   display: flex;
@@ -4709,6 +4724,11 @@ html[data-theme="dark"] .metric-row small {
   gap: 10px;
   min-width: 0;
   width: 100%;
+}
+@media (max-width: 480px) {
+  .optional-date-row {
+    grid-template-columns: 1fr;
+  }
 }
 .optional-date-row strong {
   grid-column: 1 / -1;
@@ -5298,11 +5318,37 @@ html[dir="rtl"] :is(
   scale: -1 1;
 }
 
-/* 3. iOS Safari Auto-Zoom Prevention */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-select,
-textarea {
+/* 3. iOS Safari Auto-Zoom Prevention, Containment & Native Alignment */
+html :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+  select,
+  textarea
+) {
   font-size: max(16px, 1rem);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+html :is(input[type="date"], input[type="time"], input[type="datetime-local"]) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding-block: 10px;
+  line-height: 1.25;
+  text-align: start;
+  box-sizing: border-box;
+}
+
+html :is(input[type="date"], input[type="time"], input[type="datetime-local"])::-webkit-date-and-time-value {
+  text-align: start;
+  margin: 0;
+  min-height: 1.25em;
 }
 
 /* 4. 44x44px Touch Ergonomics (WCAG 2.5.5 / Apple HIG) */
@@ -5364,6 +5410,12 @@ textarea {
   font-size: 12px;
 }
 
+.language-toggle button:focus-visible,
+.mobile-language-picker .language-toggle button:focus-visible {
+  outline: 2px solid var(--teal-dark);
+  outline-offset: -3px;
+}
+
 /* Yes/Maybe/No Controls: strict >= 44x44px at every viewport */
 .home-vote-button,
 .availability-choice button,
@@ -5421,6 +5473,10 @@ html[data-theme="dark"] .home-widget-budget input[type="range"] {
 .home-widget-budget input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
+  background: #9cb6b1;
+}
+
+html[data-theme="dark"] .home-widget-budget input[type="range"]::-webkit-slider-runnable-track {
   background: var(--line-strong);
 }
 
@@ -5439,8 +5495,12 @@ html[data-theme="dark"] .home-widget-budget input[type="range"] {
 .home-widget-budget input[type="range"]::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: var(--line-strong);
+  background: #9cb6b1;
   border: none;
+}
+
+html[data-theme="dark"] .home-widget-budget input[type="range"]::-moz-range-track {
+  background: var(--line-strong);
 }
 
 .home-widget-budget input[type="range"]::-moz-range-thumb {
@@ -5521,6 +5581,7 @@ html[data-theme="dark"] .home-widget-budget input[type="range"] {
   font-size: 15px;
   font-weight: 600;
   text-align: start;
+  color: var(--ink);
 }
 
 .mobile-nav-popover button.theme-toggle {
@@ -5725,16 +5786,17 @@ body:has(.landing) .hero-actions .hero-secondary-link {
   gap: 8px;
   padding: 0 14px;
   border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  color: var(--ink);
+  border: 1px solid rgba(112, 224, 207, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e4f3f0;
   font-size: 13px;
   font-weight: 650;
 }
 
 .footer-instagram:hover {
-  border-color: var(--teal);
-  color: var(--teal-dark);
+  border-color: rgba(112, 224, 207, 0.46);
+  background: rgba(21, 183, 166, 0.16);
+  color: #fff;
 }
 
 @media (max-width: 640px) {
@@ -6554,21 +6616,51 @@ html[data-theme="dark"] .rejected .runner-up-score {
   color: var(--ink-2);
 }
 
-/* Light-mode home-vote-button inside /demo guest tab */
+/* Light-mode home-vote-button & widget harmony on / hero and /demo guest tab */
+:root:not([data-theme="dark"]) .home-decision-widget,
+:root:not([data-theme="dark"]) .demo-guest-panel {
+  border-color: var(--line);
+}
+
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-options,
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-row {
+  border-color: var(--line);
+}
+
+:root:not([data-theme="dark"]) .home-decision-widget .home-vote-button:not(.is-yes):not(.is-maybe):not(.is-no),
 :root:not([data-theme="dark"]) .demo-guest-panel .home-vote-button:not(.is-yes):not(.is-maybe):not(.is-no) {
   background: var(--surface-2);
   border-color: var(--line-strong);
   color: var(--ink-2);
 }
 
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-actions .home-widget-reset {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink-2);
+}
+
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-result.no-consensus {
+  background: var(--yellow-soft);
+  border-color: #e6c56f;
+  color: #4b3406;
+}
+
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-result.no-consensus span {
+  color: #5c4310;
+}
+
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-place strong,
 :root:not([data-theme="dark"]) .demo-guest-panel .home-widget-place strong {
   color: var(--ink);
 }
 
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-place small,
 :root:not([data-theme="dark"]) .demo-guest-panel .home-widget-place small {
   color: var(--muted);
 }
 
+:root:not([data-theme="dark"]) .home-decision-widget .home-widget-budget > span bdi,
 :root:not([data-theme="dark"]) .demo-guest-panel .home-widget-budget > span bdi {
   color: var(--teal-dark);
 }
