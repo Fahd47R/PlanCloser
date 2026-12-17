@@ -834,6 +834,7 @@ function LanguageToggle() {
 
     const bounds = toggle.getBoundingClientRect();
     const thumbBounds = thumb.getBoundingClientRect();
+    if (thumbBounds.width <= 0) return;
     const travel = thumbBounds.width;
     const minLeft = thumbBounds.left - bounds.left - (language === "ar" ? travel : 0);
     const onThumb = event.clientX >= thumbBounds.left && event.clientX <= thumbBounds.right;
@@ -989,10 +990,22 @@ function Nav({ onCreate }: { onCreate: () => void }) {
   const [signedIn, setSignedIn] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [currentPath, setCurrentPath] = useState(() =>
+    typeof window !== "undefined"
+      ? window.location.pathname.replace(/\/+$/, "") || "/"
+      : "/",
+  );
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const mobilePanelRef = useRef<HTMLDivElement>(null);
   const { language } = useLanguage();
   const ar = language === "ar";
+  useEffect(() => {
+    const syncPath = () => {
+      setCurrentPath(window.location.pathname.replace(/\/+$/, "") || "/");
+    };
+    window.addEventListener("popstate", syncPath);
+    return () => window.removeEventListener("popstate", syncPath);
+  }, []);
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -1053,6 +1066,19 @@ function Nav({ onCreate }: { onCreate: () => void }) {
     setMobileOpen(false);
     go(path);
   };
+  const isRouteActive = (href: string) =>
+    currentPath === href || currentPath.startsWith(`${href}/`);
+  const primaryLinks = [
+    { href: "/how-it-works", label: ar ? "كيف يعمل" : "How it works" },
+    { href: "/features", label: ar ? "المزايا" : "Features" },
+    { href: "/blog", label: ar ? "المدونة" : "Blog" },
+    { href: "/demo", label: ar ? "تجربة" : "Demo" },
+  ];
+  const legalLinks = [
+    { href: "/trust", label: ar ? "الثقة" : "Trust" },
+    { href: "/privacy", label: ar ? "الخصوصية" : "Privacy" },
+    { href: "/terms", label: ar ? "الشروط" : "Terms" },
+  ];
   return (
     <nav>
       <button
@@ -1063,42 +1089,19 @@ function Nav({ onCreate }: { onCreate: () => void }) {
         <BrandMark /> PlanCloser <span className="brand-version">2.0</span>
       </button>
       <div className="navlinks">
-        <a
-          href="/how-it-works"
-          onClick={(e) => {
-            e.preventDefault();
-            navTo("/how-it-works");
-          }}
-        >
-          {ar ? "كيف يعمل" : "How it works"}
-        </a>
-        <a
-          href="/features"
-          onClick={(e) => {
-            e.preventDefault();
-            navTo("/features");
-          }}
-        >
-          {ar ? "المزايا" : "Features"}
-        </a>
-        <a
-          href="/blog"
-          onClick={(e) => {
-            e.preventDefault();
-            navTo("/blog");
-          }}
-        >
-          {ar ? "المدونة" : "Blog"}
-        </a>
-        <a
-          href="/demo"
-          onClick={(e) => {
-            e.preventDefault();
-            navTo("/demo");
-          }}
-        >
-          {ar ? "تجربة" : "Demo"}
-        </a>
+        {primaryLinks.map((item) => (
+          <a
+            key={item.href}
+            href={item.href}
+            aria-current={isRouteActive(item.href) ? "page" : undefined}
+            onClick={(e) => {
+              e.preventDefault();
+              navTo(item.href);
+            }}
+          >
+            {item.label}
+          </a>
+        ))}
       </div>
       <div className="nav-actions">
         <LanguageToggle />
@@ -1199,67 +1202,49 @@ function Nav({ onCreate }: { onCreate: () => void }) {
                   <X size={20} />
                 </button>
               </div>
-              <ThemeToggle />
-              <a
-                href="/how-it-works"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navTo("/how-it-works");
-                }}
-              >
-                {ar ? "كيف يعمل" : "How it works"}
-              </a>
-              <a
-                href="/features"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navTo("/features");
-                }}
-              >
-                {ar ? "المزايا" : "Features"}
-              </a>
-              <a
-                href="/blog"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navTo("/blog");
-                }}
-              >
-                {ar ? "المدونة" : "Blog"}
-              </a>
-              <a
-                href="/demo"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navTo("/demo");
-                }}
-              >
-                {ar ? "تجربة" : "Demo"}
-              </a>
-              {signedIn ? (
-                <>
+              <div className="mobile-drawer-links">
+                {primaryLinks.map((item) => (
                   <a
-                    href="/app"
+                    key={item.href}
+                    href={item.href}
+                    aria-current={isRouteActive(item.href) ? "page" : undefined}
                     onClick={(e) => {
                       e.preventDefault();
-                      navTo("/app");
+                      navTo(item.href);
                     }}
                   >
-                    Dashboard
+                    {item.label}
                   </a>
-                  <button type="button" onClick={logout}>Log out</button>
-                </>
-              ) : (
-                <a
-                  href="/login"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    navTo("/login");
-                  }}
-                >
-                  {ar ? "تسجيل الدخول" : "Log in"}
-                </a>
-              )}
+                ))}
+                {signedIn ? (
+                  <>
+                    <a
+                      href="/app"
+                      aria-current={isRouteActive("/app") ? "page" : undefined}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navTo("/app");
+                      }}
+                    >
+                      {ar ? "لوحة التحكم" : "Dashboard"}
+                    </a>
+                    <button type="button" className="mobile-drawer-action" onClick={logout}>
+                      {ar ? "تسجيل الخروج" : "Log out"}
+                    </button>
+                  </>
+                ) : (
+                  <a
+                    href="/login"
+                    aria-current={isRouteActive("/login") ? "page" : undefined}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      navTo("/login");
+                    }}
+                  >
+                    {ar ? "تسجيل الدخول" : "Log in"}
+                  </a>
+                )}
+              </div>
               <button
                 type="button"
                 className="primary small"
@@ -1268,9 +1253,28 @@ function Nav({ onCreate }: { onCreate: () => void }) {
                   onCreate();
                 }}
               >
-                {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={14} />
+                {ar ? "أنشئ خطة" : "Start a plan"} <ArrowRight size={14} aria-hidden="true" />
               </button>
               <div className="mobile-drawer-footer">
+                <div className="mobile-drawer-utilities">
+                  <ThemeToggle />
+                  <LanguageToggle />
+                </div>
+                <div className="mobile-drawer-legal">
+                  {legalLinks.map((item) => (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      aria-current={isRouteActive(item.href) ? "page" : undefined}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navTo(item.href);
+                      }}
+                    >
+                      {item.label}
+                    </a>
+                  ))}
+                </div>
                 <a
                   className="mobile-drawer-social"
                   href="https://instagram.com/plancloserofficial"
@@ -1974,6 +1978,15 @@ function Guest({ onConfirmed }: { onConfirmed: () => void }) {
 function demoPhotoClass(label: string): string {
   const lower = label.toLowerCase();
   if (lower.includes("putt") || lower.includes("golf")) return "photo golf";
+  if (
+    lower.includes("rooftop") ||
+    lower.includes("tapas") ||
+    lower.includes("mocktail") ||
+    lower.includes("lounge") ||
+    lower.includes("skyline")
+  ) {
+    return "photo rooftop";
+  }
   if (lower.includes("hike") || lower.includes("trail") || lower.includes("river") || lower.includes("walk")) return "photo hike";
   return "photo food";
 }
@@ -2202,7 +2215,7 @@ function Confirmed() {
                       {ar ? "أشخاص" : "people"}
                     </span>
                   </div>
-                  <div className={winner.option.photoClass} />
+                  <div className={demoPhotoClass(winner.option.labelEn)} />
                 </div>
                 <div className="why">
                   <Sparkles size={17} />
@@ -2304,7 +2317,7 @@ function Confirmed() {
               const optionName = ar ? r.option.labelAr : r.option.labelEn;
               return (
                 <div className="rejected runner-up-item" key={r.option.id}>
-                  <div className={r.option.photoClass} />
+                  <div className={demoPhotoClass(r.option.labelEn)} />
                   <span className="runner-up-copy">
                     <b>{optionName}</b>
                     <small>
@@ -4689,7 +4702,7 @@ function RealLogin() {
 }
 function Legal({ terms, trust = false }: { terms: boolean; trust?: boolean }) {
   const { language } = useLanguage();
-  return <><a className="skip-link" href="#trust-main">{language === "ar" ? "انتقل إلى المحتوى" : "Skip to content"}</a><Nav onCreate={() => go("/create")} /><TrustPages kind={trust ? "trust" : terms ? "terms" : "privacy"} language={language} /><Footer /></>;
+  return <><a className="skip-link" href="#trust-main">{language === "ar" ? "انتقل إلى المحتوى" : "Skip to content"}</a><Nav onCreate={() => go("/create")} /><TrustPages kind={trust ? "trust" : terms ? "terms" : "privacy"} language={language} onNavigate={go} /><Footer /></>;
 }
 
 function HostDashboard() {

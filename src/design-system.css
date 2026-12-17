@@ -1498,17 +1498,6 @@ footer.site-footer .brand {
   position: relative;
   overflow: hidden;
 }
-.confirmed-card::before {
-  content: "";
-  position: absolute;
-  width: 150px;
-  height: 150px;
-  right: -60px;
-  top: -70px;
-  background: var(--yellow-soft);
-  border-radius: 50%;
-  z-index: 0;
-}
 .confirmed-card > * {
   position: relative;
 }
@@ -1529,6 +1518,14 @@ footer.site-footer .brand {
 .confirmed-title .photo.hike,
 .photo.hike {
   background-image: url("/assets/activity-riverside-hike.webp");
+}
+.confirmed-title .photo.rooftop,
+.photo.rooftop {
+  background-color: #10242c;
+  background-image:
+    radial-gradient(circle at 78% 24%, rgba(245, 166, 85, 0.58) 0%, rgba(217, 119, 6, 0.18) 34%, transparent 62%),
+    radial-gradient(circle at 22% 82%, rgba(45, 212, 191, 0.34) 0%, transparent 56%),
+    linear-gradient(140deg, #0b1c24 0%, #13323b 52%, #2b2420 100%);
 }
 .confirmed-title .photo {
   border-radius: var(--r-md);
@@ -7235,5 +7232,479 @@ html[dir="rtl"] .why-wins[data-reveal][data-revealed="true"] .why-wins-result {
   .feature-tile:hover > span {
     transform: none !important;
     translate: none !important;
+  }
+}
+
+/* ==========================================================================
+   Prompt C: Mobile Nav & Drawer Declutter + Flat Info Pages (/how, /features)
+   ========================================================================== */
+
+/* Active desktop nav link */
+.navlinks a[aria-current="page"],
+html[data-theme="dark"] .navlinks a[aria-current="page"] {
+  color: var(--teal-dark);
+  font-weight: 700;
+}
+
+/* Mobile Top Bar (<= 960px): compact single-button 44x44 AR/EN pill */
+@media (max-width: 960px) {
+  .mobile-language-picker {
+    display: inline-flex;
+    align-items: center;
+    order: 1;
+    margin-inline-start: auto;
+    margin-inline-end: 4px;
+  }
+
+  .mobile-menu {
+    order: 2;
+  }
+
+  .mobile-language-picker .language-toggle {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mobile-language-picker .language-thumb,
+  .mobile-language-picker .language-toggle button.active {
+    display: none;
+  }
+
+  .mobile-language-picker .language-toggle button:not(.active) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+  }
+
+  html[data-theme="dark"] .mobile-language-picker .language-toggle {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+
+  html[data-theme="dark"] .mobile-language-picker .language-toggle button:not(.active) {
+    color: var(--ink);
+  }
+}
+
+@media (max-width: 479px) {
+  nav .brand-version {
+    display: none;
+  }
+
+  nav .brand {
+    gap: 8px;
+  }
+}
+
+/* Mobile Drawer Hierarchy & Safe-Area Scrolling */
+.mobile-nav-popover {
+  padding: 16px 20px max(20px, env(safe-area-inset-bottom));
+  gap: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html[dir="rtl"] .mobile-nav-popover {
+  box-shadow: 12px 0 40px rgba(0, 0, 0, 0.24);
+}
+
+.mobile-drawer-header {
+  margin-bottom: 12px;
+}
+
+.mobile-drawer-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 16px;
+}
+
+.mobile-drawer-links a,
+.mobile-drawer-links .mobile-drawer-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: start;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.mobile-drawer-links a[aria-current="page"] {
+  background: rgba(12, 174, 155, 0.1);
+  border-inline-start-color: var(--teal);
+  color: var(--teal-dark);
+  font-weight: 700;
+}
+
+html[data-theme="dark"] .mobile-drawer-links a[aria-current="page"] {
+  background: rgba(45, 212, 191, 0.12);
+  color: #5eead4;
+}
+
+.mobile-nav-popover > .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  width: 100%;
+  margin-top: 0;
+  margin-bottom: 20px;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.mobile-drawer-footer {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mobile-drawer-utilities {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+}
+
+.mobile-nav-popover .mobile-drawer-utilities button.theme-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.mobile-nav-popover .mobile-drawer-utilities .language-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 96px;
+  height: 44px;
+  padding: 4px;
+}
+
+.mobile-nav-popover .mobile-drawer-utilities .language-toggle button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 36px;
+  height: 100%;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-utilities .language-toggle button.active {
+  color: #041d1a;
+}
+
+.mobile-drawer-legal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 0 4px;
+}
+
+.mobile-nav-popover .mobile-drawer-legal a {
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 6px;
+}
+
+.mobile-nav-popover .mobile-drawer-legal a:hover,
+.mobile-nav-popover .mobile-drawer-legal a[aria-current="page"] {
+  color: var(--ink);
+}
+
+.mobile-nav-popover .mobile-drawer-social {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-legal a,
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-social {
+  color: var(--muted);
+}
+
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-legal a:hover,
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-legal a[aria-current="page"],
+html[data-theme="dark"] .mobile-nav-popover .mobile-drawer-social:hover {
+  color: var(--teal-dark);
+}
+
+/* De-Clutter /how-it-works & /features (Max 1 Card Surface Layer) */
+.process-explorer,
+.feature-explorer,
+html[data-theme="dark"] .process-explorer,
+html[data-theme="dark"] .feature-explorer {
+  padding: 28px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.explorer-count {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.process-step-detail,
+.feature-detail-panel {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] :is(.process-step-detail, .feature-detail-panel) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.process-private-note {
+  margin-top: 24px;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.process-step-controls button {
+  min-height: 44px;
+}
+
+.decision-rules {
+  box-shadow: none;
+}
+
+.decision-rules > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+html[data-theme="dark"] .decision-rules {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+/* Desktop flat hairline rows for step list & feature picker (>= 640px) */
+@media (min-width: 640px) {
+  .process-step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .process-step-button,
+  html[data-theme="dark"] .process-step-button {
+    min-height: 60px;
+    padding: 12px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-inline-start: 3px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .process-step-button:hover,
+  html[data-theme="dark"] .process-step-button:hover {
+    background: rgba(12, 174, 155, 0.05);
+    border-bottom-color: var(--line);
+    transform: none;
+  }
+
+  .process-step-button.is-active,
+  html[data-theme="dark"] .process-step-button.is-active {
+    background: rgba(12, 174, 155, 0.09);
+    border-inline-start-color: var(--teal);
+    border-bottom-color: var(--line);
+    box-shadow: none;
+  }
+
+  .feature-group-tabs {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .feature-group-tabs button,
+  html[data-theme="dark"] .feature-group-tabs button {
+    flex: 0 1 auto;
+    min-height: 44px;
+    padding: 0 2px 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .feature-group-tabs button:hover,
+  html[data-theme="dark"] .feature-group-tabs button:hover {
+    border-bottom-color: var(--line-strong);
+    transform: none;
+  }
+
+  .feature-group-tabs button.is-active,
+  html[data-theme="dark"] .feature-group-tabs button.is-active {
+    background: transparent;
+    border-bottom-color: var(--teal);
+    box-shadow: none;
+  }
+
+  .feature-group-tabs button.is-active strong {
+    color: var(--teal-dark);
+  }
+}
+
+/* Feature picker: flat hairline rows at all widths */
+.feature-picker {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+
+.feature-picker button,
+html[data-theme="dark"] .feature-picker button {
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-inline-start: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.feature-picker button:hover,
+html[data-theme="dark"] .feature-picker button:hover {
+  background: rgba(12, 174, 155, 0.05);
+  border-bottom-color: var(--line);
+  transform: none;
+}
+
+.feature-picker button.is-active,
+html[data-theme="dark"] .feature-picker button.is-active {
+  background: rgba(12, 174, 155, 0.09);
+  border-inline-start-color: var(--teal);
+  border-bottom-color: var(--line);
+  box-shadow: none;
+}
+
+/* Mobile (< 640px) step pills & feature tabs: single-layer + 44px touch targets */
+@media (max-width: 639px) {
+  .process-step-list .process-step-button {
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: none;
+  }
+
+  .process-step-list .process-step-button.is-active {
+    border-color: var(--teal);
+    background: rgba(12, 174, 155, 0.12);
+    box-shadow: none;
+  }
+
+  .feature-group-tabs button,
+  html[data-theme="dark"] .feature-group-tabs button {
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .feature-group-tabs button.is-active,
+  html[data-theme="dark"] .feature-group-tabs button.is-active {
+    border: 0;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: none;
+  }
+}
+
+/* Remove inner decorative border on desktop; hide orbit box on mobile (< 768px) */
+.feature-detail-visual {
+  border: 0;
+}
+
+@media (max-width: 767px) {
+  .feature-detail-visual {
+    display: none;
+  }
+
+  .feature-detail-panel {
+    grid-template-columns: 1fr;
+    min-height: 0;
   }
 }

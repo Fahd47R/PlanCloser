@@ -104,7 +104,7 @@ export function createInteractiveDemoOptions(now = new Date()): InteractiveDemoO
       cost: 70,
       sortOrder: 2,
       startsAt: atTime(saturday, 21, 0),
-      photoClass: "photo hike",
+      photoClass: "photo rooftop",
     },
   ];
 }
