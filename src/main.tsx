@@ -41,6 +41,7 @@ import {
 } from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
 import { HomeDecisionWidget } from "./components/home-decision-widget";
+import { HeroStoryStage } from "./components/hero-story-stage";
 import { useScrollReveal } from "./use-scroll-reveal";
 import { PlaceDiscovery } from "./components/place-discovery";
 import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
@@ -1382,6 +1383,7 @@ function Landing({
               <span><ShieldCheck size={18} /> {ar ? "ميزانيات خاصة" : "Private budgets"}</span>
               <span><CheckCircle size={18} /> {ar ? "قرار تلقائي" : "Automatic decision"}</span>
             </div>
+            <HeroStoryStage language={ar ? "ar" : "en"} />
           </div>
           <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
         </section>
@@ -1515,12 +1517,21 @@ function DecisionWhyWins() {
   const { language } = useLanguage();
   const ar = language === "ar";
   const whyReveal = useScrollReveal<HTMLElement>();
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
   const rows = HOME_EXAMPLE_ROWS.map((row) => ({
     ...row,
     budget: row.budgetCompatible,
     winner: row.sortOrder === homeExampleWinner.sortOrder,
+    fitRatio: row.fit / HOME_EXAMPLE_RESPONSES,
   }));
   const formatCount = (value: number) => new Intl.NumberFormat(ar ? "ar" : "en").format(value);
+  const activeIndex = hoveredIndex ?? pinnedIndex;
+  const inspectedRow = activeIndex !== null ? rows[activeIndex] : null;
+  const showingNonWinner = inspectedRow !== null && !inspectedRow.winner;
+  const togglePin = (index: number) => {
+    setPinnedIndex((prev) => (prev === index ? null : index));
+  };
   return (
     <section
       className="why-wins"
@@ -1544,32 +1555,80 @@ function DecisionWhyWins() {
           <strong>{ar ? "عشاء الجمعة" : "Friday dinner"}</strong>
           <small>{ar ? "٣ خيارات · ٤ ردود" : `3 options · ${HOME_EXAMPLE_RESPONSES} responses`}</small>
         </div>
-        <div className="why-wins-table" role="table" aria-label={ar ? "حساب توضيحي للقرار" : "Example decision calculation"}>
+        <div
+          className={`why-wins-table${activeIndex !== null ? " has-active" : ""}`}
+          role="table"
+          aria-label={ar ? "حساب توضيحي للقرار" : "Example decision calculation"}
+          onMouseLeave={() => setHoveredIndex(null)}
+        >
           <div className="why-wins-row why-wins-head" role="row">
             <span role="columnheader">{ar ? "الخيار" : "Option"}</span>
             <span role="columnheader">{ar ? "متاح" : "Available"}</span>
             <span role="columnheader">{ar ? "ضمن الميزانية" : "Within budget"}</span>
             <span role="columnheader">{ar ? "كلاهما" : "Both"}</span>
           </div>
-          {rows.map((row, index) => (
-            <div
-              className={`why-wins-row ${row.winner ? "is-winner" : ""}`}
-              role="row"
-              key={row.option}
-              style={{ "--stagger": index } as React.CSSProperties}
-            >
-              <span role="cell">{ar ? row.optionAr : row.option}</span>
-              <span role="cell" className="font-mono-num" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
-              <span role="cell" className="font-mono-num" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
-              <strong role="cell" className="font-mono-num" data-label={ar ? "كلاهما" : "Both"}>{ar ? `${formatCount(row.fit)} من ٤` : `${row.fit}/4`}</strong>
-            </div>
-          ))}
+          {rows.map((row, index) => {
+            const isActive = activeIndex === index;
+            return (
+              <div
+                className={`why-wins-row${row.winner ? " is-winner" : ""}${isActive ? " is-active" : ""}`}
+                role="row"
+                tabIndex={0}
+                aria-selected={isActive}
+                key={row.option}
+                style={
+                  {
+                    "--stagger": index,
+                    "--fit-ratio": row.fitRatio,
+                  } as React.CSSProperties
+                }
+                onMouseEnter={() => setHoveredIndex(index)}
+                onFocus={() => setHoveredIndex(index)}
+                onBlur={() => setHoveredIndex((prev) => (prev === index ? null : prev))}
+                onClick={() => togglePin(index)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    togglePin(index);
+                  }
+                }}
+              >
+                <span role="cell" className="why-wins-option-cell">
+                  {row.winner && (
+                    <span className="why-wins-check" aria-hidden="true">
+                      <Check size={10} strokeWidth={3.2} />
+                    </span>
+                  )}
+                  {ar ? row.optionAr : row.option}
+                </span>
+                <span role="cell" className="font-mono-num" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
+                <span role="cell" className="font-mono-num" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
+                <strong role="cell" className="font-mono-num" data-label={ar ? "كلاهما" : "Both"}>{ar ? `${formatCount(row.fit)} من ٤` : `${row.fit}/4`}</strong>
+              </div>
+            );
+          })}
         </div>
-        <div className="why-wins-result">
+        <div
+          className={`why-wins-result${showingNonWinner ? " is-inspecting" : ""}`}
+          aria-live="polite"
+        >
           <CheckCircle size={22} weight="fill" />
           <span>
-            <strong>{ar ? "يفوز السبت · ٧:٣٠ مساءً" : "Saturday · 7:30 PM wins"}</strong>
-            <small>{ar ? "٣ من أصل ٤ أشخاص متاحون وضمن الميزانية." : "3 of 4 people are both available and within budget."}</small>
+            {showingNonWinner && inspectedRow ? (
+              <>
+                <strong>{ar ? inspectedRow.optionAr : inspectedRow.option}</strong>
+                <small>
+                  {ar
+                    ? `${formatCount(inspectedRow.fit)} من ٤ متوافقون (${formatCount(inspectedRow.available)} متاحون، ${formatCount(inspectedRow.budget)} ضمن الميزانية).`
+                    : `${inspectedRow.fit} of ${HOME_EXAMPLE_RESPONSES} fit (${inspectedRow.available} available, ${inspectedRow.budget} within budget).`}
+                </small>
+              </>
+            ) : (
+              <>
+                <strong>{ar ? "يفوز السبت · ٧:٣٠ مساءً" : "Saturday · 7:30 PM wins"}</strong>
+                <small>{ar ? "٣ من أصل ٤ أشخاص متاحون وضمن الميزانية." : "3 of 4 people are both available and within budget."}</small>
+              </>
+            )}
           </span>
         </div>
         <p className="why-wins-tiebreaker">
