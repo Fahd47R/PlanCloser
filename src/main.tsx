@@ -41,6 +41,7 @@ import {
 } from "./decision-fixtures";
 import { requireSupabase, supabase } from "./lib/supabase";
 import { HomeDecisionWidget } from "./components/home-decision-widget";
+import { useScrollReveal } from "./use-scroll-reveal";
 import { PlaceDiscovery } from "./components/place-discovery";
 import { hydratePlaceOptions, type PlaceSuggestion } from "./places";
 import { ensureVerifiedOrganizerSession, requestOrganizerEmailRecovery } from "./organizer-auth";
@@ -1309,12 +1310,48 @@ function Landing({
 }) {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const heroRef = useRef<HTMLElement | null>(null);
+  const quickStepsReveal = useScrollReveal<HTMLElement>();
+  const trustReveal = useScrollReveal<HTMLElement>();
+
+  useEffect(() => {
+    const hero = heroRef.current;
+    if (
+      !hero ||
+      typeof window === "undefined" ||
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    let frame = 0;
+    let nextX = 62;
+    let nextY = 38;
+    const onMove = (event: PointerEvent) => {
+      const rect = hero.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      nextX = ((event.clientX - rect.left) / rect.width) * 100;
+      nextY = ((event.clientY - rect.top) / rect.height) * 100;
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        hero.style.setProperty("--mx", `${nextX.toFixed(2)}%`);
+        hero.style.setProperty("--my", `${nextY.toFixed(2)}%`);
+      });
+    };
+    hero.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      hero.removeEventListener("pointermove", onMove);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
   return (
     <>
       <a className="skip-link" href="#main-content">{ar ? "انتقل إلى المحتوى" : "Skip to content"}</a>
       <Nav onCreate={onCreate} />
       <main id="main-content" tabIndex={-1} className="landing">
-        <section className="hero">
+        <section className="hero" ref={heroRef}>
           <div className="hero-copy">
             <Pill>
               <UsersThree size={14} weight="bold" /> Decision clarity for every
@@ -1344,22 +1381,28 @@ function Landing({
           </div>
           <HomeDecisionWidget language={ar ? "ar" : "en"} onCreate={onCreate} />
         </section>
-        <section className="quick-steps" aria-label="How PlanCloser works">
-          <div>
+        <section
+          className="quick-steps"
+          aria-label="How PlanCloser works"
+          ref={quickStepsReveal.ref}
+          data-reveal="quick-steps"
+          data-revealed={quickStepsReveal.revealed ? "true" : undefined}
+        >
+          <div style={{ "--stagger": 0 } as React.CSSProperties}>
             <b>1</b>
             <span>
               <strong>Add a few options</strong>
               <small>Give the group real choices.</small>
             </span>
           </div>
-          <div>
+          <div style={{ "--stagger": 1 } as React.CSSProperties}>
             <b>2</b>
             <span>
               <strong>Share one link</strong>
               <small>Friends vote privately.</small>
             </span>
           </div>
-          <div>
+          <div style={{ "--stagger": 2 } as React.CSSProperties}>
             <b>3</b>
             <span>
               <strong>We confirm the best fit</strong>
@@ -1367,7 +1410,13 @@ function Landing({
             </span>
           </div>
         </section>
-        <section className="home-trust-panel" aria-labelledby="home-trust-title">
+        <section
+          className="home-trust-panel"
+          aria-labelledby="home-trust-title"
+          ref={trustReveal.ref}
+          data-reveal="trust"
+          data-revealed={trustReveal.revealed ? "true" : undefined}
+        >
           <div><span className="trust-eyebrow">{ar ? "وضوح من البداية" : "CLEAR FROM THE START"}</span><h2 id="home-trust-title">{ar ? "خطّط مع أصدقائك. واعرف ما تشاركه." : "Plan with friends. Know what you share."}</h2><p>{ar ? "يرى المنظم إجاباتك، وتبقى ميزانيتك مخفية عن المجموعة. كل من يملك الدعوة يستطيع رؤية تفاصيل الخطة." : "The organizer sees your answers; your budget stays hidden from the group. Anyone with the invitation can view the plan details."}</p><a href="/trust">{ar ? "تعرّف على طريقة عملها" : "See how it works"} <ArrowRight size={16} /></a></div>
           <dl><div><dt><UsersThree size={18} />{ar ? "اسمك وإجاباتك وملاحظتك" : "Name, answers & note"}</dt><dd>{ar ? "للمنظّم" : "Visible to the organizer"}</dd></div><div><dt><ShieldCheck size={18} />{ar ? "ميزانيتك الخاصة" : "Your private budget"}</dt><dd>{ar ? "للحساب فقط، مخفية عن المجموعة" : "Used to decide, hidden from the group"}</dd></div><div><dt><CheckCircle size={18} />{ar ? "اختيار يدوي" : "A host’s manual choice"}</dt><dd>{ar ? "يظهر بوضوح كاختيار المنظم" : "Clearly labeled as an organizer choice"}</dd></div></dl>
         </section>
@@ -1384,8 +1433,14 @@ function Landing({
 function DecisionStory() {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const storyReveal = useScrollReveal<HTMLElement>();
   return (
-    <section className="decision-story">
+    <section
+      className="decision-story"
+      ref={storyReveal.ref}
+      data-reveal="story"
+      data-revealed={storyReveal.revealed ? "true" : undefined}
+    >
       <div className="story-heading">
         <Pill>{ar ? "شاهد PlanCloser يقرر" : "Watch PlanCloser decide"}</Pill>
         <h2>
@@ -1430,13 +1485,18 @@ function DecisionStory() {
             <div
               className={"flow-node " + (i === 4 ? "flow-final" : "")}
               role="listitem"
+              style={{ "--stagger": i } as React.CSSProperties}
             >
               <span>{item.icon}</span>
               <strong>{item.label}</strong>
               <small>{item.meta}</small>
             </div>
             {i < 4 && (
-              <span className="flow-line" aria-hidden="true" />
+              <span
+                className="flow-line"
+                aria-hidden="true"
+                style={{ "--stagger": i } as React.CSSProperties}
+              />
             )}
           </React.Fragment>
         ))}
@@ -1450,6 +1510,7 @@ function DecisionStory() {
 function DecisionWhyWins() {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const whyReveal = useScrollReveal<HTMLElement>();
   const rows = HOME_EXAMPLE_ROWS.map((row) => ({
     ...row,
     budget: row.budgetCompatible,
@@ -1457,7 +1518,13 @@ function DecisionWhyWins() {
   }));
   const formatCount = (value: number) => new Intl.NumberFormat(ar ? "ar" : "en").format(value);
   return (
-    <section className="why-wins" aria-labelledby="why-wins-title">
+    <section
+      className="why-wins"
+      aria-labelledby="why-wins-title"
+      ref={whyReveal.ref}
+      data-reveal="why-wins"
+      data-revealed={whyReveal.revealed ? "true" : undefined}
+    >
       <div className="why-wins-heading">
         <Pill>
            <CheckCircle size={14} weight="fill" /> {ar ? "لماذا يفوز هذا الخيار" : "Why this wins"}
@@ -1480,8 +1547,13 @@ function DecisionWhyWins() {
             <span role="columnheader">{ar ? "ضمن الميزانية" : "Within budget"}</span>
             <span role="columnheader">{ar ? "كلاهما" : "Both"}</span>
           </div>
-          {rows.map((row) => (
-            <div className={`why-wins-row ${row.winner ? "is-winner" : ""}`} role="row" key={row.option}>
+          {rows.map((row, index) => (
+            <div
+              className={`why-wins-row ${row.winner ? "is-winner" : ""}`}
+              role="row"
+              key={row.option}
+              style={{ "--stagger": index } as React.CSSProperties}
+            >
               <span role="cell">{ar ? row.optionAr : row.option}</span>
               <span role="cell" className="font-mono-num" data-label={ar ? "متاح" : "Available"}>{ar ? `${formatCount(row.available)} من ٤` : `${row.available}/4`}</span>
               <span role="cell" className="font-mono-num" data-label={ar ? "ضمن الميزانية" : "Within budget"}>{ar ? `${formatCount(row.budget)} من ٤` : `${row.budget}/4`}</span>
@@ -1509,6 +1581,7 @@ function DecisionWhyWins() {
 function UseCaseStrip() {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const useCaseReveal = useScrollReveal<HTMLElement>();
   const useCases = [
     { icon: <ForkKnife />, label: ar ? "العشاء" : "Dinners" },
     { icon: <Ticket />, label: ar ? "البولينغ والأنشطة" : "Bowling & activities" },
@@ -1516,11 +1589,17 @@ function UseCaseStrip() {
     { icon: <CalendarCheck />, label: ar ? "أيام الشاطئ" : "Beach days" },
   ];
   return (
-    <section className="use-case-strip" aria-label={ar ? "استخدامات PlanCloser" : "PlanCloser use cases"}>
+    <section
+      className="use-case-strip"
+      aria-label={ar ? "استخدامات PlanCloser" : "PlanCloser use cases"}
+      ref={useCaseReveal.ref}
+      data-reveal="use-cases"
+      data-revealed={useCaseReveal.revealed ? "true" : undefined}
+    >
       <p>{ar ? "لخطط تتعطل عادةً في دردشة المجموعة." : "Built for the plans that stall in group chat."}</p>
       <div>
-        {useCases.map((item) => (
-          <span key={item.label}>
+        {useCases.map((item, index) => (
+          <span key={item.label} style={{ "--stagger": index } as React.CSSProperties}>
             {item.icon} {item.label}
           </span>
         ))}
@@ -1531,6 +1610,7 @@ function UseCaseStrip() {
 function FeatureShowcase() {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const featureReveal = useScrollReveal<HTMLElement>();
   const features = [
     {
       icon: <UsersThree />,
@@ -1570,7 +1650,12 @@ function FeatureShowcase() {
     },
   ];
   return (
-    <section className="feature-showcase">
+    <section
+      className="feature-showcase"
+      ref={featureReveal.ref}
+      data-reveal="features"
+      data-revealed={featureReveal.revealed ? "true" : undefined}
+    >
       <div className="section-heading">
         <Pill>{ar ? "كل ما تحتاجه" : "Everything you need"}</Pill>
         <h2>
@@ -1582,6 +1667,7 @@ function FeatureShowcase() {
           <article
             className={`feature-tile ${f.tone} feature-${i + 1}`}
             key={f.title}
+            style={{ "--stagger": i } as React.CSSProperties}
           >
             <span>{f.icon}</span>
             <h3>{f.title}</h3>

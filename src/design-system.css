@@ -6664,3 +6664,576 @@ html[data-theme="dark"] .rejected .runner-up-score {
 :root:not([data-theme="dark"]) .demo-guest-panel .home-widget-budget > span bdi {
   color: var(--teal-dark);
 }
+
+
+/* ==========================================================================
+   Landing Page Reactive Motion, Live Widget Micro-Interactions & Scroll Reveals
+   GPU-only compositor properties (transform, opacity, translate, scale) +
+   subtle border-color/box-shadow. Strictly preserves position: sticky & Vitest rules.
+   ========================================================================== */
+
+/* 1. Reactive Hero & Ambient Depth */
+body:has(.landing) .landing {
+  overflow-x: clip;
+}
+
+body:has(.landing) .hero {
+  position: relative;
+  isolation: isolate;
+  --mx: 62%;
+  --my: 38%;
+}
+
+html[dir="rtl"] body:has(.landing) .hero {
+  --mx: 38%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:has(.landing) .hero::before {
+    content: "";
+    position: absolute;
+    inset: -110px -160px -80px;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(
+      640px circle at var(--mx) var(--my),
+      rgba(12, 174, 155, 0.11),
+      transparent 68%
+    );
+    opacity: 0.65;
+    transition: opacity 320ms var(--ease);
+  }
+
+  body:has(.landing) .hero:hover::before {
+    opacity: 1;
+  }
+
+  html[data-theme="dark"] body:has(.landing) .hero::before {
+    background: radial-gradient(
+      680px circle at var(--mx) var(--my),
+      rgba(45, 212, 191, 0.15),
+      transparent 68%
+    );
+  }
+}
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes hero-widget-rise {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.99;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+body:has(.landing) .hero-copy > .pill {
+  animation: hero-rise 520ms var(--ease) 0ms both;
+}
+
+body:has(.landing) .hero-copy > h1 {
+  animation: hero-rise 520ms var(--ease) 60ms both;
+}
+
+body:has(.landing) .hero-copy > p {
+  animation: hero-rise 520ms var(--ease) 120ms both;
+}
+
+body:has(.landing) .hero-copy > .hero-actions {
+  animation: hero-rise 520ms var(--ease) 180ms both;
+}
+
+body:has(.landing) .hero-copy > .hero-proof-row {
+  animation: hero-rise 520ms var(--ease) 240ms both;
+}
+
+body:has(.landing) .hero > .home-decision-widget {
+  animation: hero-widget-rise 560ms var(--ease) 200ms both;
+}
+
+/* Tactile CTA & RTL-mirrored arrow glide using standalone translate/scale */
+body:has(.landing) .hero-actions .primary:active {
+  transform: translateY(0) scale(0.985);
+}
+
+body:has(.landing) .hero-actions .primary svg,
+body:has(.landing) .hero-actions .hero-secondary-link svg,
+.home-trust-panel a svg {
+  transition: translate 200ms var(--ease);
+}
+
+html[dir="rtl"] body:has(.landing) .hero-actions .primary svg,
+html[dir="rtl"] body:has(.landing) .hero-actions .hero-secondary-link svg,
+html[dir="rtl"] .home-trust-panel a svg {
+  scale: -1 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  body:has(.landing) .hero-actions .primary:hover svg,
+  body:has(.landing) .hero-actions .hero-secondary-link:hover svg,
+  .home-trust-panel a:hover svg {
+    translate: 4px 0;
+  }
+
+  html[dir="rtl"] body:has(.landing) .hero-actions .primary:hover svg,
+  html[dir="rtl"] body:has(.landing) .hero-actions .hero-secondary-link:hover svg,
+  html[dir="rtl"] .home-trust-panel a:hover svg {
+    translate: -4px 0;
+  }
+}
+
+/* 2. Reactive Live Decision Widget */
+.home-decision-widget .home-widget-row {
+  position: relative;
+  transition: background-color 200ms var(--ease);
+}
+
+.home-decision-widget .home-widget-row::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--teal);
+  opacity: 0.32;
+  transform: scaleX(var(--fit, 0));
+  transform-origin: left center;
+  transition: transform 320ms var(--ease), opacity 220ms var(--ease);
+  pointer-events: none;
+}
+
+.home-decision-widget[dir="rtl"] .home-widget-row::after {
+  transform-origin: right center;
+}
+
+.home-decision-widget .home-widget-row[data-winner="true"] {
+  background: rgba(12, 174, 155, 0.06);
+}
+
+html[data-theme="dark"] .home-decision-widget .home-widget-row[data-winner="true"] {
+  background: rgba(45, 212, 191, 0.08);
+}
+
+.home-decision-widget .home-widget-row[data-winner="true"]::after {
+  opacity: 1;
+}
+
+.home-decision-widget .home-widget-place {
+  transition: opacity 200ms var(--ease);
+}
+
+.home-decision-widget .home-widget-row[data-excluded="true"] .home-widget-place {
+  opacity: 0.54;
+}
+
+.home-decision-widget .home-widget-row[data-excluded="true"]::after {
+  opacity: 0;
+}
+
+.home-decision-widget .home-vote-button {
+  transition:
+    background-color 140ms var(--ease),
+    border-color 140ms var(--ease),
+    color 140ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.home-decision-widget .home-vote-button:active {
+  transform: scale(0.95);
+}
+
+/* Inset slider track aligned to the 28px thumb center (14px each side) */
+.home-budget-slider-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+}
+
+.home-budget-track {
+  position: absolute;
+  inset-inline: 14px;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: #9cb6b1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+html[data-theme="dark"] .home-budget-track {
+  background: var(--line-strong);
+}
+
+.home-budget-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+  transform: scaleX(var(--budget-ratio, 0));
+  transform-origin: left center;
+  transition: transform 110ms var(--ease);
+}
+
+.home-decision-widget[dir="rtl"] .home-budget-fill {
+  transform-origin: right center;
+}
+
+.home-budget-slider-wrap input[type="range"] {
+  position: relative;
+  z-index: 1;
+}
+
+.home-budget-slider-wrap input[type="range"]::-webkit-slider-runnable-track,
+html[data-theme="dark"] .home-budget-slider-wrap input[type="range"]::-webkit-slider-runnable-track {
+  background: transparent;
+}
+
+.home-budget-slider-wrap input[type="range"]::-moz-range-track,
+html[data-theme="dark"] .home-budget-slider-wrap input[type="range"]::-moz-range-track {
+  background: transparent;
+}
+
+.home-budget-slider-wrap input[type="range"]::-webkit-slider-thumb {
+  transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.home-budget-slider-wrap input[type="range"]::-moz-range-thumb {
+  transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+.home-budget-slider-wrap input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 3px 12px rgba(12, 174, 155, 0.36);
+}
+
+.home-budget-slider-wrap input[type="range"]:active::-moz-range-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 3px 12px rgba(12, 174, 155, 0.36);
+}
+
+/* Winner-change pulse on inner body (keeps aria-live container mounted) */
+.home-decision-widget .home-widget-result {
+  transition:
+    background-color 220ms var(--ease),
+    border-color 220ms var(--ease),
+    color 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+
+.home-widget-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@keyframes home-result-pop {
+  0% {
+    opacity: 0.78;
+    transform: scale(0.985);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.home-widget-result-body.is-pulsing {
+  animation: home-result-pop 280ms var(--ease) both;
+}
+
+.home-decision-widget .home-widget-actions button:active {
+  transform: scale(0.98);
+}
+
+/* 3. Scroll-Triggered Reveals (one-shot keyframes on standalone translate so hover transform has 0ms delay) */
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes reveal-up-soft {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes reveal-node {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes reveal-slide-inline {
+  from {
+    opacity: 0;
+    translate: -12px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes reveal-slide-inline-rtl {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* Quick steps (1 -> 2 -> 3) */
+.quick-steps[data-reveal]:not([data-revealed="true"]) > div {
+  opacity: 0;
+}
+
+.quick-steps[data-reveal][data-revealed="true"] > div {
+  animation: reveal-up 460ms var(--ease) calc(var(--stagger, 0) * 90ms) both;
+}
+
+.quick-steps > div b {
+  transition: transform 200ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .quick-steps > div:hover b {
+    transform: scale(1.06);
+  }
+}
+
+/* Trust panel */
+.home-trust-panel[data-reveal]:not([data-revealed="true"]) {
+  opacity: 0;
+}
+
+.home-trust-panel[data-reveal][data-revealed="true"] {
+  animation: reveal-up-soft 480ms var(--ease) both;
+}
+
+/* Use-case strip */
+.use-case-strip[data-reveal]:not([data-revealed="true"]) span {
+  opacity: 0;
+}
+
+.use-case-strip[data-reveal][data-revealed="true"] span {
+  animation: reveal-up-soft 400ms var(--ease) calc(var(--stagger, 0) * 50ms) both;
+}
+
+.use-case-strip span {
+  transition:
+    transform 180ms var(--ease),
+    border-color 180ms var(--ease),
+    box-shadow 180ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .use-case-strip span:hover {
+    transform: translateY(-2px);
+    border-color: rgba(12, 174, 155, 0.35);
+  }
+
+  html[data-theme="dark"] .use-case-strip span:hover {
+    border-color: rgba(45, 212, 191, 0.38);
+  }
+}
+
+/* DecisionStory: sequential nodes + animated connecting line draw */
+.decision-story[data-reveal]:not([data-revealed="true"]) .flow-node {
+  opacity: 0;
+}
+
+.decision-story[data-reveal][data-revealed="true"] .flow-node {
+  animation: reveal-node 420ms var(--ease) calc(var(--stagger, 0) * 110ms) both;
+}
+
+.decision-story[data-reveal] .flow-line {
+  transform-origin: left center;
+  transition:
+    transform 320ms var(--ease) calc(var(--stagger, 0) * 110ms + 65ms),
+    opacity 240ms var(--ease) calc(var(--stagger, 0) * 110ms + 65ms);
+}
+
+html[dir="rtl"] .decision-story[data-reveal] .flow-line,
+.decision-story[data-reveal] .decision-flow:dir(rtl) .flow-line {
+  transform-origin: right center;
+}
+
+.decision-story[data-reveal]:not([data-revealed="true"]) .flow-line {
+  opacity: 0;
+  transform: scaleX(0);
+}
+
+.decision-story[data-reveal][data-revealed="true"] .flow-line {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+@media (max-width: 800px) {
+  .decision-story[data-reveal] .flow-line,
+  html[dir="rtl"] .decision-story[data-reveal] .flow-line,
+  .decision-story[data-reveal] .decision-flow:dir(rtl) .flow-line {
+    transform-origin: top center;
+  }
+
+  .decision-story[data-reveal]:not([data-revealed="true"]) .flow-line {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+
+  .decision-story[data-reveal][data-revealed="true"] .flow-line {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+/* DecisionWhyWins: staggered rows + clipped winner callout slide-in */
+.why-wins-example {
+  overflow-x: clip;
+}
+
+.why-wins[data-reveal]:not([data-revealed="true"]) .why-wins-row:not(.why-wins-head),
+.why-wins[data-reveal]:not([data-revealed="true"]) .why-wins-result {
+  opacity: 0;
+}
+
+.why-wins[data-reveal][data-revealed="true"] .why-wins-row:not(.why-wins-head) {
+  animation: reveal-up-soft 420ms var(--ease) calc(var(--stagger, 0) * 80ms) both;
+}
+
+.why-wins[data-reveal][data-revealed="true"] .why-wins-result {
+  animation: reveal-slide-inline 440ms var(--ease) 240ms both;
+}
+
+html[dir="rtl"] .why-wins[data-reveal][data-revealed="true"] .why-wins-result {
+  animation: reveal-slide-inline-rtl 440ms var(--ease) 240ms both;
+}
+
+/* FeatureShowcase: staggered 6-card mosaic + instant hover lift & dark-mode border glow */
+.feature-showcase[data-reveal]:not([data-revealed="true"]) .feature-tile {
+  opacity: 0;
+}
+
+.feature-showcase[data-reveal][data-revealed="true"] .feature-tile {
+  animation: reveal-up 460ms var(--ease) calc(var(--stagger, 0) * 55ms) both;
+}
+
+.feature-tile {
+  transition:
+    transform 200ms var(--ease),
+    border-color 200ms var(--ease),
+    box-shadow 200ms var(--ease);
+}
+
+.feature-tile > span {
+  transition: transform 200ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .feature-tile:hover {
+    transform: translateY(-4px);
+    border-color: rgba(12, 174, 155, 0.35);
+    box-shadow: 0 14px 30px rgba(20, 44, 56, 0.1);
+  }
+
+  .feature-tile:hover > span {
+    transform: scale(1.06);
+  }
+
+  html[data-theme="dark"] .feature-tile:hover {
+    transform: translateY(-3px);
+    border-color: rgba(45, 212, 191, 0.38);
+    box-shadow:
+      0 12px 28px rgba(0, 0, 0, 0.45),
+      0 0 0 1px rgba(45, 212, 191, 0.14);
+  }
+}
+
+/* 4. Reduced-Motion Guardrail */
+@media (prefers-reduced-motion: reduce) {
+  body:has(.landing) .hero::before {
+    display: none !important;
+  }
+
+  body:has(.landing) .hero-copy > .pill,
+  body:has(.landing) .hero-copy > h1,
+  body:has(.landing) .hero-copy > p,
+  body:has(.landing) .hero-copy > .hero-actions,
+  body:has(.landing) .hero-copy > .hero-proof-row,
+  body:has(.landing) .hero > .home-decision-widget,
+  .home-widget-result-body.is-pulsing,
+  [data-reveal],
+  [data-reveal] > div,
+  [data-reveal] span,
+  [data-reveal] .flow-node,
+  [data-reveal] .flow-line,
+  [data-reveal] .why-wins-row,
+  [data-reveal] .why-wins-result,
+  [data-reveal] .feature-tile {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    translate: none !important;
+  }
+
+  .home-decision-widget .home-widget-row::after,
+  .home-budget-fill {
+    transition: none !important;
+  }
+
+  .home-decision-widget .home-vote-button:active,
+  .home-decision-widget .home-widget-actions button:active,
+  body:has(.landing) .hero-actions .primary:active,
+  body:has(.landing) .hero-actions .primary:hover svg,
+  body:has(.landing) .hero-actions .hero-secondary-link:hover svg,
+  .home-trust-panel a:hover svg,
+  .quick-steps > div:hover b,
+  .use-case-strip span:hover,
+  .feature-tile:hover > span {
+    transform: none !important;
+    translate: none !important;
+  }
+}
