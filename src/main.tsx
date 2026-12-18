@@ -1278,12 +1278,12 @@ function Nav({ onCreate }: { onCreate: () => void }) {
                 </div>
                 <a
                   className="mobile-drawer-social"
-                  href="https://instagram.com/plancloserofficial"
+                  href="https://instagram.com/plancloser"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
                   <InstagramIcon size={17} />
-                  <bdi dir="ltr">@plancloserofficial</bdi>
+                  <bdi dir="ltr">@plancloser</bdi>
                 </a>
               </div>
             </div>
@@ -4358,12 +4358,12 @@ function Footer() {
           </a>
           <a
             className="footer-instagram"
-            href="https://instagram.com/plancloserofficial"
+            href="https://instagram.com/plancloser"
             target="_blank"
             rel="noopener noreferrer"
           >
             <InstagramIcon size={16} />
-            <bdi dir="ltr">@plancloserofficial</bdi>
+            <bdi dir="ltr">@plancloser</bdi>
           </a>
         </div>
       </div>
